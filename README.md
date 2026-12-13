@@ -366,29 +366,58 @@ E o `start.sh` do projeto precisa carregá-lo:
 `vpsctl backup` inclui o `/srv` do container, então o `secrets.env` entra no
 backup — guarde-o com o mesmo cuidado do resto.
 
-### Backup
+### Backup (diário, automático)
+
+O watchdog faz **um backup por dia**, na hora configurada, sem depender de
+`cron` — que no Android morre junto com o app se não houver wake-lock.
 
 ```bash
-vpsctl backup
+vpsctl backup            # roda agora
+vpsctl backup status     # último, agendamento, destino, tamanho
+vpsctl backup drive      # passo a passo para autorizar o Google Drive
 ```
 
-Gera em `~/vps/backups/<data>/`:
-
-- `*.sql.gz` — `pg_dump` de cada projeto com Postgres
-- `*-srv.tgz` — `/srv` do container (código, dados, `.env`), sem `node_modules`/`.venv`/`.git`
-- `*-apps.tgz` — `app.env`, `site/` de estáticos e `data/` de imagens
-- `global.env`, `Caddyfile`, `meta.env` de cada app
-
-Para enviar ao Drive, instale o rclone e configure:
+Configuração em `~/vps/etc/global.env`:
 
 ```bash
-pkg install rclone && rclone config          # crie um remote chamado "gdrive"
-echo 'RCLONE_REMOTE=gdrive:vps' >> ~/vps/etc/global.env
+BACKUP_HORA=3              # hora local do backup (0-23)
+BACKUP_DIAS=14             # quantos dias manter, local e no Drive
+RCLONE_REMOTE=gdrive:backups/fold6   # vazio = só local
 ```
 
-Agende no cron do Termux (`pkg install cronie && crond`), ou rode à mão. Mantém os 7 últimos.
+Cada execução gera **um arquivo** em `~/vps/backups/<data>.tgz` contendo:
 
-**Restaurar:** `gunzip -c app.sql.gz | psql -h 127.0.0.1 -p 5432 -U <usuario> <banco>` no Termux (os nomes estão no `backups/<data>/<app>.meta.env`).
+| item | o que é |
+|---|---|
+| `*.sql.gz` | `pg_dump` de cada projeto com Postgres |
+| `*-srv.tgz` | `/srv` do container (código, dados, `.env`), sem `node_modules`/`.venv`/`.git` |
+| `*-apps.tgz` | `app.env`, `site/` de estáticos e `data/` de imagens |
+| `global.env`, `Caddyfile`, `cloudflared.yml`, `tunnel-id` | configuração da borda |
+| `segredos.tgz` | `~/.cloudflared/cert.pem`, `~/.ts/tailscaled.state`, chaves SSH e `edge/credentials.json` |
+
+> **Atenção:** `segredos.tgz` existe para o restore funcionar (túnel, tailnet,
+> SSH). Ele contém credenciais — mantenha a pasta do Drive privada e trate o
+> arquivo como senha.
+
+**Google Drive, uma vez só:**
+
+```bash
+pkg install rclone
+rclone config          # nome: gdrive · tipo: drive · autorize no navegador
+rclone lsd gdrive:     # tem que listar suas pastas
+echo 'RCLONE_REMOTE=gdrive:backups/fold6' >> ~/vps/etc/global.env
+vpsctl backup          # prova: o arquivo aparece no Drive
+```
+
+**Restaurar** (num aparelho novo ou depois de um reset):
+
+```bash
+tar -xzf 2026-12-13-030000.tgz -C /tmp/restore
+gunzip -c /tmp/restore/*/<app>.sql.gz | psql -h 127.0.0.1 -U <usuario> <banco>
+tar -xzf /tmp/restore/*/<app>-srv.tgz -C <rootfs>/srv
+```
+
+Os nomes de banco/usuário estão no `<app>.meta.env` do mesmo pacote.
 
 ---
 

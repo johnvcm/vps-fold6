@@ -50,12 +50,16 @@ load_global() {
   : "${REDIS_PORT:=6379}"
   # acesso direto (port forward): HTTPS em 8443, porque o Android não abre <1024
   : "${EDGE_HTTPS_PORT:=8443}"
+  # backup diário
+  : "${BACKUP_HORA:=3}"          # hora local (0-23) em que o backup deve rodar
+  : "${BACKUP_DIAS:=14}"         # quantos dias manter, local e no Drive
   : "${EDGE_TLS_HOST:=}"
   : "${EDGE_TLS_CERT:=}"
   : "${EDGE_TLS_KEY:=}"
   export DEFAULT_DISTRO EDGE_HTTP_PORT EDGE_HTTPS_PORT TUNNEL_TOKEN TUNNEL_NAME \
          RCLONE_REMOTE EDGE_ENABLED APP_PORT_BASE TZ_APP PG_PORT REDIS_PORT \
-         EDGE_TLS_HOST EDGE_TLS_CERT EDGE_TLS_KEY
+         EDGE_TLS_HOST EDGE_TLS_CERT EDGE_TLS_KEY \
+         BACKUP_HORA BACKUP_DIAS
 }
 
 # ------------------------------------------------------------------ bancos nativos
@@ -842,3 +846,111 @@ disk_free_gb() {
 
 # defaults seguros mesmo se quem carregou a lib não chamar load_global()
 load_global
+
+
+# ------------------------------------------------------------------ backup
+# Um backup por dia, disparado pelo watchdog (não depende de cron, que no
+# Android morre junto com o app se não houver wake-lock).
+BACKUP_MARCA="$STATE_DIR/backup.ultimo"
+
+backup_ultimo_dia() { cat "$BACKUP_MARCA" 2>/dev/null || echo ""; }
+
+backup_devido() {
+  local hoje; hoje=$(date +%Y-%m-%d)
+  local hora; hora=$(date +%H)
+  [ "$(backup_ultimo_dia)" = "$hoje" ] && return 1
+  # 10# evita "08" ser lido como octal
+  [ $((10#$hora)) -ge $((10#$BACKUP_HORA)) ]
+}
+
+backup_rodar() {
+  local stamp dir app pg size
+  stamp=$(date +%Y%m%d-%H%M%S)
+  dir="$BACKUP_DIR/$stamp"
+  mkdir -p "$dir" || return 1
+
+  # configuração e borda (sem os binários, que são grandes e baixáveis)
+  cp "$ETC_DIR/global.env" "$dir/global.env" 2>/dev/null || true
+  cp "$EDGE_DIR/Caddyfile" "$dir/Caddyfile" 2>/dev/null || true
+  cp "$EDGE_DIR/cloudflared.yml" "$dir/cloudflared.yml" 2>/dev/null || true
+  cp "$EDGE_DIR/tunnel-id" "$dir/tunnel-id" 2>/dev/null || true
+
+  # credenciais: sem elas o restore não reconecta túnel, tailnet nem SSH
+  tar -czf "$dir/segredos.tgz" -C "$HOME" \
+    .cloudflared/cert.pem \
+    .ts/tailscaled.state \
+    .ssh/id_ed25519 .ssh/id_ed25519.pub .ssh/authorized_keys \
+    vps/edge/credentials.json 2>/dev/null || true
+  chmod 600 "$dir/segredos.tgz" 2>/dev/null || true
+
+  for app in $(list_apps); do
+    cp "$APPS_DIR/$app/meta.env" "$dir/$app.meta.env" 2>/dev/null || true
+    tar -czf "$dir/$app-apps.tgz" -C "$APPS_DIR/$app" . 2>/dev/null || true
+
+    [ "$(get_meta "$app" TIPO)" = "static" ] && continue
+    rootfs_ok "$app" || continue
+
+    pg=$(get_meta "$app" PG_PORT 2>/dev/null || true)
+    if [ -n "$pg" ] && pg_running; then
+      local pgdb pguser pgpass
+      pgdb=$(get_meta "$app" PG_DB || true)
+      pguser=$(get_meta "$app" PG_USER || true)
+      pgpass=$(get_meta "$app" PG_PASS || true)
+      if [ -n "$pgdb" ]; then
+        PGPASSWORD="$pgpass" pg_dump -h 127.0.0.1 -p "$pg" -U "$pguser" "$pgdb" 2>/dev/null \
+          | gzip > "$dir/$app.sql.gz" || rm -f "$dir/$app.sql.gz"
+      fi
+    fi
+
+    if [ -d "$(rootfs_of "$app")/srv" ]; then
+      tar -czf "$dir/$app-srv.tgz" \
+        --exclude='./app/node_modules' --exclude='./app/.venv' --exclude='./app/.git' \
+        -C "$(rootfs_of "$app")/srv" . 2>/dev/null || true
+    fi
+  done
+
+  # tudo num arquivo só: mais fácil de copiar e de enviar
+  tar -czf "$BACKUP_DIR/$stamp.tgz" -C "$BACKUP_DIR" "$stamp" 2>/dev/null && rm -rf "$dir"
+
+  size=$(du -sh "$BACKUP_DIR/$stamp.tgz" 2>/dev/null | cut -f1)
+  echo "$(date +%Y-%m-%d)" > "$BACKUP_MARCA"
+  printf '%s backup %s (%s)\n' "$(date '+%Y-%m-%d %H:%M')" "$stamp.tgz" "${size:-?}" >> "$LOG_DIR/backup.log"
+
+  backup_enviar "$stamp.tgz"
+  backup_limpar
+}
+
+backup_enviar() {
+  local arq=$1
+  [ -n "${RCLONE_REMOTE:-}" ] || return 0
+  command -v rclone >/dev/null 2>&1 || {
+    printf '%s rclone ausente: backup só local\n' "$(date '+%Y-%m-%d %H:%M')" >> "$LOG_DIR/backup.log"
+    return 0
+  }
+  if rclone copy "$BACKUP_DIR/$arq" "$RCLONE_REMOTE" --no-traverse >> "$LOG_DIR/backup.log" 2>&1; then
+    printf '%s enviado para %s\n' "$(date '+%Y-%m-%d %H:%M')" "$RCLONE_REMOTE" >> "$LOG_DIR/backup.log"
+  else
+    printf '%s FALHOU o envio para %s\n' "$(date '+%Y-%m-%d %H:%M')" "$RCLONE_REMOTE" >> "$LOG_DIR/backup.log"
+  fi
+}
+
+backup_limpar() {
+  local dias="${BACKUP_DIAS:-14}"
+  # local: apaga .tgz mais velhos que N dias
+  find "$BACKUP_DIR" -maxdepth 1 -name '*.tgz' -mtime "+$dias" -delete 2>/dev/null || true
+  # pastas antigas do formato anterior
+  find "$BACKUP_DIR" -maxdepth 1 -type d -mtime "+$dias" -exec rm -rf {} + 2>/dev/null || true
+  # remoto: mesma janela
+  if [ -n "${RCLONE_REMOTE:-}" ] && command -v rclone >/dev/null 2>&1; then
+    rclone delete "$RCLONE_REMOTE" --min-age "${dias}d" >> "$LOG_DIR/backup.log" 2>&1 || true
+  fi
+}
+
+backup_status() {
+  local ultimo; ultimo=$(backup_ultimo_dia)
+  printf '%-14s %s\n' "último" "${ultimo:-nunca}"
+  printf '%-14s %s\n' "agendado" "todo dia às ${BACKUP_HORA}h (pelo watchdog)"
+  printf '%-14s %s\n' "retenção" "${BACKUP_DIAS} dias"
+  printf '%-14s %s\n' "destino" "${RCLONE_REMOTE:-só local ($BACKUP_DIR)}"
+  printf '%-14s %s\n' "tamanho" "$(du -sh "$BACKUP_DIR" 2>/dev/null | cut -f1 || echo -)"
+}

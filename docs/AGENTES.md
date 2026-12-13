@@ -90,6 +90,19 @@ vpsctl rapido off
 URL aleatória, muda a cada restart. Serve para webhook/demo, não para endereço
 fixo.
 
+### Backup
+
+Roda sozinho todo dia (`BACKUP_HORA`, padrão 3h) pelo watchdog; não instale cron
+para isso. Para conferir ou forçar:
+
+```bash
+vpsctl backup status
+vpsctl backup
+```
+
+Se mexer em dados importantes, rode `vpsctl backup` **antes** e confira o
+tamanho do `.tgz` — backup vazio passa silencioso.
+
 ### Antes de concluir qualquer mudança
 
 ```bash

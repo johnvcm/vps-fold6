@@ -42,7 +42,7 @@ apt -o Dpkg::Options::=--force-confold update >/dev/null 2>&1 || warn "apt updat
   ln -sf "$PREFIX/etc/termux/mirrors/default" "$PREFIX/etc/termux/chosen_mirrors" 2>/dev/null || true
 
 info "instalando proot-distro, openssh, curl, git, tar, nano, procps, termux-api"
-PKGS="proot-distro python openssh curl git tar xz-utils nano procps termux-tools termux-api postgresql redis"
+PKGS="proot-distro python openssh curl git tar xz-utils nano procps termux-tools termux-api postgresql redis rclone"
 apt -o Dpkg::Options::=--force-confold install -y $PKGS >/dev/null 2>&1 \
   || apt -o Dpkg::Options::=--force-confold full-upgrade -y >/dev/null 2>&1 || true
 

@@ -801,79 +801,56 @@ EOF
 
 # ---------------------------------------------------------------- backup
 cmd_backup() {
-  local stamp dir app pg size
-  stamp=$(date +%Y%m%d-%H%M%S)
-  dir="$BACKUP_DIR/$stamp"
-  mkdir -p "$dir"
-
-  info "backup em $dir"
-  cp "$ETC_DIR/global.env" "$dir/global.env" 2>/dev/null || true
-  cp "$EDGE_DIR/Caddyfile" "$dir/Caddyfile" 2>/dev/null || true
-
-  for app in $(list_apps); do
-    cp "$APPS_DIR/$app/meta.env" "$dir/$app.meta.env" 2>/dev/null || true
-
-    # app.env + dados de volumes (imagens) + site/ (estáticos)
-    tar -czf "$dir/$app-apps.tgz" -C "$APPS_DIR/$app" . 2>/dev/null || true
-
-    if [ "$(get_meta "$app" TIPO)" != "static" ] && rootfs_ok "$app"; then
-      pg=$(get_meta "$app" PG_PORT || true)
-      if [ -n "$pg" ]; then
-        local pgdb pguser pgpass
-        pgdb=$(get_meta "$app" PG_DB || true)
-        pguser=$(get_meta "$app" PG_USER || true)
-        pgpass=$(get_meta "$app" PG_PASS || true)
-        if [ -n "$pgdb" ] && pg_running; then
-          info "  $app: pg_dump ($pgdb)"
-          PGPASSWORD="$pgpass" pg_dump -h 127.0.0.1 -p "$pg" -U "$pguser" "$pgdb" 2>/dev/null \
-            | gzip > "$dir/$app.sql.gz" || warn "  $app: pg_dump falhou (veja: vpsctl doctor)"
-          [ -s "$dir/$app.sql.gz" ] || rm -f "$dir/$app.sql.gz"
-        else
-          warn "  $app: postgres fora do ar — backup do banco pulado"
-        fi
+  local sub="${1:-agora}"
+  case "$sub" in
+    status|ver)
+      hr; echo "${C_BLD}backup${C_RESET}"; hr
+      backup_status
+      hr
+      if [ -s "$LOG_DIR/backup.log" ]; then
+        echo; echo "${C_BLD}últimas execuções${C_RESET}"
+        tail -n 6 "$LOG_DIR/backup.log" | sed 's/^/  /'
+      fi ;;
+    drive)
+      echo "${C_BLD}Google Drive (rclone)${C_RESET}"
+      echo
+      if ! command -v rclone >/dev/null 2>&1; then
+        echo "1) instale o rclone:"
+        echo "     pkg install rclone"
+        echo
       fi
-      if [ -d "$(rootfs_of "$app")/srv" ]; then
-        info "  $app: arquivos (/srv)"
-        tar -czf "$dir/$app-srv.tgz" \
-          --exclude='./app/node_modules' --exclude='./app/.venv' --exclude='./app/.git' \
-          -C "$(rootfs_of "$app")/srv" . 2>/dev/null || true
-      fi
-    fi
-  done
-
-  size=$(du -sh "$dir" 2>/dev/null | cut -f1)
-  ok "backup pronto (${size:-?})"
-
-  if [ -n "$RCLONE_REMOTE" ]; then
-    info "enviando para $RCLONE_REMOTE"
-    if command -v rclone >/dev/null 2>&1; then
-      rclone copy "$dir" "$RCLONE_REMOTE/vps-fold6/$stamp" && ok "enviado"
-    else
-      warn "rclone não instalado (pkg install rclone) — backup ficou só local"
-    fi
-  else
-    info "backup local. Para enviar ao Drive: configure RCLONE_REMOTE em $ETC_DIR/global.env"
-  fi
-
-  # mantém os 7 últimos
-  ls -1dt "$BACKUP_DIR"/* 2>/dev/null | tail -n +8 | xargs -r rm -rf
-}
-
-# ---------------------------------------------------------------- destroy
-cmd_destroy() {
-  local nome="${1:-}" yes="${2:-}"
-  [ -n "$nome" ] || die "uso: vpsctl destroy <nome> [--yes]"
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' não existe"
-  confirm "$yes" "apagar '$nome' (container, dados, banco) — irreversível?" || { warn "cancelado"; return 1; }
-  set_meta "$nome" ENABLED 0
-  stop_project "$nome"
-  db_drop_project "$nome"
-  if [ "$(get_meta "$nome" TIPO)" != "static" ]; then
-    proot-distro remove "$(container_of "$nome")" >/dev/null 2>&1 || true
-  fi
-  rm -rf "$(rootfs_of "$nome")" "$ROOTFS_BASE/$(container_of "$nome")" "$APPS_DIR/$nome"
-  gen_caddyfile >/dev/null; reload_caddy
-  ok "'$nome' apagado"
+      echo "1) autorize sua conta Google (abre uma URL; cole o código de volta):"
+      echo "     rclone config"
+      echo "     → n) new remote · nome: gdrive · tipo: drive"
+      echo "     → client_id e client_secret: deixe vazio (Enter) para usar o padrão"
+      echo "     → scope: 1 (drive completo) · root_folder_id: Enter"
+      echo "     → service_account: n · Edit advanced config: n"
+      echo "     → Use auto config: y (abre o navegador) e autorize"
+      echo
+      echo "2) teste:"
+      echo "     rclone lsd gdrive:"
+      echo
+      echo "3) aponte o destino no $ETC_DIR/global.env:"
+      echo '     RCLONE_REMOTE=gdrive:backups/fold6'
+      echo
+      echo "4) rode um backup de prova:"
+      echo "     vpsctl backup"
+      echo
+      note "o arquivo inclui segredos.tgz (chaves do túnel, tailnet e SSH): deixe a pasta do Drive privada" ;;
+    agora|"")
+      info "backup agora"
+      backup_rodar
+      local arq; arq=$(ls -1t "$BACKUP_DIR"/*.tgz 2>/dev/null | head -1)
+      if [ -n "$arq" ]; then
+        ok "backup: $(basename "$arq") ($(du -sh "$arq" | cut -f1))"
+        [ -n "${RCLONE_REMOTE:-}" ] && info "enviado para $RCLONE_REMOTE (veja: vpsctl backup status)"
+      else
+        warn "não gerei backup — veja $LOG_DIR/backup.log"
+        return 1
+      fi ;;
+    *)
+      die "uso: vpsctl backup [agora|status|drive]" ;;
+  esac
 }
 
 # ---------------------------------------------------------------- doctor
@@ -1046,7 +1023,7 @@ ${C_BLD}Público sem domínio (Tailscale Funnel)${C_RESET}
 
 ${C_BLD}Operação${C_RESET}
   doctor                  diagnóstico completo
-  backup                  backup de bancos + arquivos
+  backup [agora|status|drive]  backup de bancos, arquivos e segredos (diário)
   init                    prepara estrutura
 
 ${C_BLD}Exemplos${C_RESET}
@@ -1076,7 +1053,7 @@ case "${1:-help}" in
   privado) shift; cmd_privado "$@" ;;
   rapido|rápido) shift; cmd_rapido "$@" ;;
   edge)    shift; cmd_edge "$@" ;;
-  backup)  cmd_backup ;;
+  backup)  shift; cmd_backup "$@" ;;
   destroy) shift; cmd_destroy "$@" ;;
   doctor)  cmd_doctor ;;
   help|-h|--help) cmd_help ;;
