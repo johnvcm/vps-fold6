@@ -37,6 +37,20 @@ Sem domínio: `vpsctl publico <nome> /rota` (Tailscale Funnel) ou
 Esqueleto pronto para copiar: `examples/app-node/` — um processo que serve
 `dist/` e `/api/*` na mesma porta, sem CORS.
 
+## Ver o estado real antes de inventar
+
+Não confie em documentação para saber o que está rodando — pergunte ao aparelho:
+
+```bash
+vpsctl ls          # projetos, portas, domínios, estado, RAM/disco livres
+vpsctl publico     # URLs do Funnel
+vpsctl doctor      # tudo que deveria estar vivo
+vpsctl backup status
+```
+
+Antes de criar um projeto, `vpsctl ls` evita escolher porta ocupada (o `new` já
+aloca a próxima livre, mas o mapa ajuda a entender o ambiente).
+
 ## Verificar antes de dizer que acabou
 
 ```bash
