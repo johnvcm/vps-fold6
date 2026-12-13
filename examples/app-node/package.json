@@ -1,0 +1,10 @@
+{
+  "name": "app-node-exemplo",
+  "private": true,
+  "version": "0.0.0",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {}
+}
