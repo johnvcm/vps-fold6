@@ -121,6 +121,20 @@ Dois detalhes de Android que custaram tempo e agora estão no código:
   Termux:Boot recém-instalado fica assim até ser aberto uma vez
   (`dumpsys package com.termux.boot | grep stopped` mostra a verdade).
 
+### Onde ficam os segredos
+
+Um deploy troca código; não pode trocar configuração. Por isso a separação:
+
+| arquivo | dono | muda quando |
+|---|---|---|
+| `~/vps/etc/global.env` | você | muda a configuração do VPS (portas, túnel) |
+| `/srv/app.env` (container) | você | muda PORT, DIST_DIR, START_CMD |
+| `/srv/secrets.env` (container) | você | muda chave/senha; **nunca** sobrescrito por deploy |
+
+O `start.sh` carrega os três nesta ordem. Deploy automatizado pode reescrever o
+primeiro bloco do `app.env`, mas **nunca** o `secrets.env` — foi assim que uma
+chave de IA sumiu num deploy e o serviço começou a responder 503 sem explicação.
+
 ### Por que túnel, e não port forwarding
 
 Depende de uma coisa só: **o seu link tem IPv4 público de verdade?**

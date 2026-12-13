@@ -1,0 +1,135 @@
+# Para agentes: contrato operacional
+
+Este arquivo é para quem **automatiza** o Fold — inclusive outro agente de IA.
+Ele não repete o README: fixa as regras que, se violadas, quebram o servidor de
+formas difíceis de diagnosticar.
+
+## Invariantes (não negocie)
+
+1. **Tudo nasce pelo app Termux, nunca por `adb shell run-as`.**
+   Processos iniciados por adb ficam no domínio SELinux `runas_app`; ali o
+   `initdb` do Postgres **trava para sempre** em `selecting default max_connections`
+   (0% de CPU, sem erro, sem timeout). Para subir tudo:
+   ```bash
+   bash ~/vps/bin/vps-boot.sh        # de dentro do Termux
+   ```
+   Confira onde você está: `cat /proc/self/attr/current`
+   (`untrusted_app_27` = bom · `runas_app` = initdb vai travar).
+
+2. **Nunca sobrescreva `app.env` inteiro em um deploy.** Configuração do dono
+   (chaves, limites) vive em `/srv/secrets.env` (chmod 600) e é carregada pelo
+   `start.sh`. Um deploy que reescreve `app.env` apaga a chave da IA — já
+   aconteceu. Escreva só o que você gerencia, ou crie o arquivo apenas se não
+   existir.
+
+3. **Bancos são nativos (Termux), não dentro do container.** No proot o
+   `initdb` aborta com `data directory has wrong ownership` (proot emula root,
+   o processo roda como postgres). Um banco e um usuário por projeto.
+
+4. **Não existe `/tmp` gravável.** Socket do Postgres e arquivos temporários vão
+   para `$PREFIX/tmp`. Scripts devem usar `mktemp`, nunca `/tmp/x`.
+
+5. **`app.env` é lido com `source`.** Valor com espaço exige aspas:
+   `START_CMD="python3 /srv/app/app.py"`. Sem aspas o bash atribui
+   `START_CMD=python3` e **executa** o `.py` (`Permission denied`, supervisor em
+   loop com exit 127/2).
+
+6. **`cloudflared` sempre pelo wrapper** (`cf` / `cf_bg` em `vps-lib.sh`):
+   `proot -b $PREFIX/etc/resolv.conf:/etc/resolv.conf`, `SSL_CERT_FILE`, e
+   `env -u TUNNEL_NAME -u TUNNEL_TOKEN`. Sem isso: DNS não resolve, certificado
+   desconhecido, ou ele tenta um túnel nomeado (`Error locating origin cert`).
+
+7. **Não rode dois `cloudflared`.** A config não declara `metrics:` justamente
+   porque uma instância antiga viva faz a nova morrer com
+   `bind: address already in use` e o site fica **530**.
+
+8. **`vpsctl destroy` apaga banco e arquivos.** Nunca em produção sem ordem
+   explícita do dono.
+
+## Receitas
+
+### Subir um serviço novo (com banco)
+
+```bash
+vpsctl new <nome> --tipo node|python [--sem-db] [--sem-redis] [--repo URL]
+vpsctl env <nome>        # ajustar START_CMD/BUILD_CMD
+vpsctl deploy <nome>
+vpsctl doctor            # tem que fechar com "tudo certo"
+```
+
+### Publicar com domínio próprio (Cloudflare Tunnel, modo local)
+
+```bash
+vpsctl edge setup --local      # login no navegador; cria o túnel nomeado
+vpsctl expose <nome> <sub>.<dominio>     # cria CNAME + recarrega Caddy
+```
+
+Pré-requisitos que já estão feitos no Fold: `TUNNEL_NAME` em `~/vps/etc/global.env`
+e `~/vps/edge/credentials.json`.
+
+### Publicar sem domínio (Tailscale Funnel)
+
+```bash
+vpsctl edge tailscale          # imprime o link de login, se preciso
+vpsctl publico <nome> [/rota]  # https://<host>.ts.net/<rota>
+vpsctl privado <nome>
+```
+
+O Funnel **remove o prefixo** antes de encaminhar (`/rota/x` chega como `/x`).
+Por isso cada rota aponta direto para a porta do projeto — rotear por caminho no
+Caddy não funcionaria. Projetos `--tipo static` ganham um Caddy próprio com
+`try_files`, numa porta só deles, exatamente por isso.
+
+### Publicar temporário (sem conta)
+
+```bash
+vpsctl rapido <nome>     # URL *.trycloudflare.com
+vpsctl rapido off
+```
+
+URL aleatória, muda a cada restart. Serve para webhook/demo, não para endereço
+fixo.
+
+### Antes de concluir qualquer mudança
+
+```bash
+vpsctl doctor                                   # local
+curl -s https://<sub>.<dominio>/__vps/health    # borda (de fora da rede)
+curl -s https://<sub>.<dominio>/               # app respondendo
+```
+
+Para um serviço novo com banco, prove também que o app lê o banco
+(`vpsctl logs <nome>`, uma rota que faça SELECT) e que o backup roda
+(`vpsctl backup`).
+
+## Onde está cada coisa
+
+| caminho | o que é |
+|---|---|
+| `~/vps/etc/global.env` | configuração do dono (portas, túnel, limites) |
+| `~/vps/edge/` | Caddyfile, `cloudflared.yml`, `credentials.json`, binários |
+| `~/vps/apps/<nome>/meta.env` | estado do projeto (porta, domínio, rota, banco) |
+| `~/vps/logs/` | caddy, cloudflared, runner, tailscaled, `<app>.log` |
+| `~/vps/state/` | pids, marcadores de tentativa |
+| `$PREFIX/var/lib/proot-distro/containers/vps-<nome>/rootfs` | sistema do projeto |
+| dentro do container | `/srv/app` (código), `/srv/app.env`, `/srv/secrets.env`, `/srv/logs` |
+
+## Diagnóstico rápido por sintoma
+
+| sintoma | causa provável | onde olhar |
+|---|---|---|
+| 502/503 no domínio | app não escutou ou morreu | `vpsctl logs <app>`, `srv/logs/app.err.log` |
+| **530** no domínio | túnel não conectado | `~/vps/logs/cloudflared.log` (metrics/porta) |
+| 404 no domínio | `DOMAIN`/`CNAME` errado ou Caddy sem a rota | `~/vps/edge/Caddyfile`, `vpsctl ls` |
+| página em branco, asset 200 | build errado (base path) | `dist/index.html` |
+| `initdb` travado | processo veio do adb (`runas_app`) | `/proc/self/attr/current` |
+| `wrong ownership` no initdb | Postgres dentro do container | usar banco nativo |
+| `could not create lock file "/tmp/..."` | socket em `/tmp` | `unix_socket_directories=$PREFIX/tmp` |
+| supervisor em loop (exit 127/2) | `START_CMD` sem aspas / caminho errado | `srv/app.env`, `srv/logs/app.err.log` |
+| port forwarding não funciona | **CGNAT** da operadora | `upnpc -l \| grep ExternalIPAddress` (100.64–127.x) |
+| celular "sumiu" da rede | dormiu / trocou de rede | `vpsctl doctor`, Funnel continua no ar |
+
+## Limites que não se contornam
+
+Sem root: não há Docker daemon, `systemd`, portas < 1024, `tun`/`iptables`,
+swap, nem cgroups. `proot-distro` não aninha. Um projeto = um processo.
