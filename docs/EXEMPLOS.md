@@ -86,6 +86,66 @@ vpsctl logs api -f
 
 ---
 
+## 2b. App com API + SPA na mesma origem (o padrão mais comum)
+
+Quando o projeto tem front (React/Vite) **e** API, o mais simples é **um
+processo só** servindo os dois na mesma porta. Ganhos: sem CORS, cookie de
+sessão funciona no navegador e no WebView, um domínio só.
+
+```bash
+vpsctl new meuapp --tipo node
+```
+
+Estrutura dentro do container:
+
+```
+/srv/www/            build do front (dist)
+/srv/app/index.js    servidor: /api/* + arquivos estáticos com fallback de SPA
+/srv/app.env         PORT, DIST_DIR, START_CMD
+/srv/secrets.env     chaves (nunca em app.env)
+```
+
+O servidor precisa fazer três coisas:
+
+1. **`/api/*`** → sua API;
+2. **arquivo existente** → servir com MIME certo;
+3. **qualquer outra rota** → devolver `index.html` (senão F5 numa rota interna
+   dá 404).
+
+Esqueleto mínimo (Node, sem framework):
+
+```js
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  if (url.pathname.startsWith("/api/")) { /* ... */ return; }
+  const arquivo = await servirEstatico(url.pathname);   // tenta o arquivo
+  if (arquivo) return arquivo;
+  return servirIndex();                                  // fallback de SPA
+});
+server.listen(Number(process.env.PORT), "127.0.0.1");
+```
+
+Detalhes que já quebraram na prática:
+
+- **Escute em `127.0.0.1`**, não em `0.0.0.0`: quem expõe é o Caddy/túnel.
+- **MIME explícito** para `.js`, `.css`, `.svg`, `.woff2` — sem isso o navegador
+  recusa o módulo e a página fica branca.
+- **Tempo real**: SSE (`text/event-stream`) é mais simples que WebSocket atrás de
+  túnel; mande um `: ping` a cada 25 s para o Cloudflare não cortar em ~100 s.
+- **Sessão**: cookie `httpOnly` + `SameSite=Lax`. No app Android (WebView) o
+  cookie persiste entre aberturas.
+- **Deploy**: `rsync` do `dist/` e do bundle do servidor; reinicie com
+  `vpsctl restart`. Não reescreva o `app.env` (ver `docs/AGENTES.md`).
+
+Publicar:
+
+```bash
+vpsctl expose meuapp app.seudominio.com
+curl -s https://app.seudominio.com/api/health
+```
+
+---
+
 ## 3. Site estático (sem container, sem processo)
 
 ```bash

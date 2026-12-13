@@ -22,6 +22,10 @@ Internet
 
 ---
 
+> **Automatizando com agente de IA?** Leia `docs/AGENTES.md` antes. Ele fixa as
+> regras que quebram o servidor de forma silenciosa (subir pelo app, segredos,
+> aspas no `app.env`, túnel) e traz o diagnóstico por sintoma.
+
 ## O que é e o que não é
 
 | Funciona bem | Não funciona |
@@ -336,6 +340,31 @@ vpsctl ssh <app>              # shell dentro do container
 vpsctl edge                   # status da borda
 vpsctl doctor                 # diagnóstico
 ```
+
+### Segredos
+
+Chaves de API e senhas **não** vão em `global.env` nem em `app.env` (um deploy
+pode reescrever `app.env`). Elas ficam num arquivo só delas, dentro do container:
+
+```bash
+# no container (vpsctl ssh <app>)
+cat > /srv/secrets.env <<'EOF'
+ANTHROPIC_API_KEY="..."
+SMTP_PASSWORD="..."
+EOF
+chmod 600 /srv/secrets.env
+```
+
+E o `start.sh` do projeto precisa carregá-lo:
+
+```bash
+[ -f /srv/app.env ] && . /srv/app.env
+[ -f /srv/secrets.env ] && . /srv/secrets.env
+[ -f /etc/vps/banco.env ] && . /etc/vps/banco.env
+```
+
+`vpsctl backup` inclui o `/srv` do container, então o `secrets.env` entra no
+backup — guarde-o com o mesmo cuidado do resto.
 
 ### Backup
 
