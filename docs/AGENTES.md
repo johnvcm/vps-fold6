@@ -103,6 +103,10 @@ vpsctl backup
 Se mexer em dados importantes, rode `vpsctl backup` **antes** e confira o
 tamanho do `.tgz` — backup vazio passa silencioso.
 
+`vpsctl doctor` acusa `✖` quando o backup local ou o envio ao Drive passa de
+48 h sem sucesso. Se você mudar a rotina, mantenha essa checagem: backup que
+para em silêncio é o mesmo que não existir.
+
 ### Antes de concluir qualquer mudança
 
 ```bash

@@ -852,6 +852,9 @@ load_global
 # Um backup por dia, disparado pelo watchdog (não depende de cron, que no
 # Android morre junto com o app se não houver wake-lock).
 BACKUP_MARCA="$STATE_DIR/backup.ultimo"
+BACKUP_OK_LOCAL="$STATE_DIR/backup.ok.local"
+BACKUP_OK_REMOTO="$STATE_DIR/backup.ok.remoto"
+BACKUP_FALHA="$STATE_DIR/backup.falha"
 
 backup_ultimo_dia() { cat "$BACKUP_MARCA" 2>/dev/null || echo ""; }
 
@@ -914,6 +917,7 @@ backup_rodar() {
 
   size=$(du -sh "$BACKUP_DIR/$stamp.tgz" 2>/dev/null | cut -f1)
   echo "$(date +%Y-%m-%d)" > "$BACKUP_MARCA"
+  date +%s > "$BACKUP_OK_LOCAL"
   printf '%s backup %s (%s)\n' "$(date '+%Y-%m-%d %H:%M')" "$stamp.tgz" "${size:-?}" >> "$LOG_DIR/backup.log"
 
   backup_enviar "$stamp.tgz"
@@ -928,8 +932,10 @@ backup_enviar() {
     return 0
   }
   if rclone copy "$BACKUP_DIR/$arq" "$RCLONE_REMOTE" --no-traverse >> "$LOG_DIR/backup.log" 2>&1; then
+    date +%s > "$BACKUP_OK_REMOTO"
     printf '%s enviado para %s\n' "$(date '+%Y-%m-%d %H:%M')" "$RCLONE_REMOTE" >> "$LOG_DIR/backup.log"
   else
+    date +%s > "$BACKUP_FALHA"
     printf '%s FALHOU o envio para %s\n' "$(date '+%Y-%m-%d %H:%M')" "$RCLONE_REMOTE" >> "$LOG_DIR/backup.log"
   fi
 }
@@ -946,6 +952,15 @@ backup_limpar() {
   fi
 }
 
+# Horas desde o carimbo (epoch) de um arquivo. Falha se não existir.
+backup_idade_horas() {
+  local f=$1 ts
+  [ -s "$f" ] || return 1
+  ts=$(cat "$f" 2>/dev/null) || return 1
+  case "$ts" in *[!0-9]*) return 1 ;; esac
+  echo $(( ( $(date +%s) - ts ) / 3600 ))
+}
+
 backup_status() {
   local ultimo; ultimo=$(backup_ultimo_dia)
   printf '%-14s %s\n' "último" "${ultimo:-nunca}"
@@ -953,4 +968,22 @@ backup_status() {
   printf '%-14s %s\n' "retenção" "${BACKUP_DIAS} dias"
   printf '%-14s %s\n' "destino" "${RCLONE_REMOTE:-só local ($BACKUP_DIR)}"
   printf '%-14s %s\n' "tamanho" "$(du -sh "$BACKUP_DIR" 2>/dev/null | cut -f1 || echo -)"
+  local h
+  if h=$(backup_idade_horas "$BACKUP_OK_LOCAL"); then
+    printf '%-14s %s\n' "local ok" "há ${h}h"
+  else
+    printf '%-14s %s\n' "local ok" "nunca"
+  fi
+  if [ -n "${RCLONE_REMOTE:-}" ]; then
+    if h=$(backup_idade_horas "$BACKUP_OK_REMOTO"); then
+      printf '%-14s %s\n' "drive ok" "há ${h}h"
+    else
+      printf '%-14s %s\n' "drive ok" "nunca"
+    fi
+    if h=$(backup_idade_horas "$BACKUP_FALHA"); then
+      # falha só importa se for mais recente que o último sucesso
+      local ok_h; ok_h=$(backup_idade_horas "$BACKUP_OK_REMOTO" || echo 999999)
+      [ "$h" -lt "${ok_h:-999999}" ] && printf '%-14s %s\n' "última falha" "há ${h}h (veja logs/backup.log)"
+    fi
+  fi
 }

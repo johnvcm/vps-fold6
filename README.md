@@ -399,6 +399,10 @@ Cada execução gera **um arquivo** em `~/vps/backups/<data>.tgz` contendo:
 > SSH). Ele contém credenciais — mantenha a pasta do Drive privada e trate o
 > arquivo como senha.
 
+O `vpsctl doctor` vigia a rotina: se o backup local **ou** o envio ao Drive
+ficarem mais de 48 h sem sucesso, ele acusa `✖` em vez de deixar você descobrir
+no dia em que precisar.
+
 **Google Drive, uma vez só:**
 
 ```bash

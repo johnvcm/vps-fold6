@@ -922,6 +922,26 @@ cmd_doctor() {
   note "disco livre: $(disk_free_gb) GB"
   [ "$(disk_free_gb)" -ge 10 ]; check "espaço em disco (>= 10 GB)" $?
 
+  # Backup: local e (se configurado) no Drive. Janela de 48h: com backup diário,
+  # dois dias sem sucesso significa que algo quebrou (e ninguém percebeu).
+  local bh
+  if bh=$(backup_idade_horas "$BACKUP_OK_LOCAL"); then
+    if [ "$bh" -le 48 ]; then check "backup local (há ${bh}h)" 0
+    else check "backup local parado (há ${bh}h)" 1; fi
+  else
+    check "backup local nunca rodou" 1
+  fi
+  if [ -n "${RCLONE_REMOTE:-}" ]; then
+    if bh=$(backup_idade_horas "$BACKUP_OK_REMOTO"); then
+      if [ "$bh" -le 48 ]; then check "backup no Drive (há ${bh}h)" 0
+      else check "backup no Drive parado (há ${bh}h)" 1; fi
+    else
+      check "backup nunca chegou ao Drive" 1
+    fi
+  else
+    note "backup: só local (RCLONE_REMOTE vazio)"
+  fi
+
   # bancos nativos (compartilhados entre os projetos)
   if command -v psql >/dev/null 2>&1; then
     pg_running; check "postgres nativo (:$PG_PORT)" $?
