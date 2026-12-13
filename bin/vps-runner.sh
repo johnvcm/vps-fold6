@@ -44,6 +44,15 @@ ensure() {
 tick() {
   rotate_log "$LOG_DIR/runner.log" 2000000
 
+  # Backup diário: roda no primeiro tick depois da hora configurada. Fica em
+  # background para não segurar o watchdog (tar + pg_dump levam alguns segundos).
+  if backup_devido; then
+    echo "$(date +%Y-%m-%d)" > "$BACKUP_MARCA"
+    log "backup diário iniciado"
+    nohup bash -c "source '$SELF_DIR/vps-lib.sh'; ensure_dirs; load_global; backup_rodar" \
+      >> "$LOG_DIR/backup.log" 2>&1 &
+  fi
+
   # Bancos compartilhados: se caírem, todo mundo perde conexão. Ficam no Termux
   # (não no container) — pela mesma razão explicada em vps-lib.sh.
   # Tentativa no máximo a cada 5 min: se o initdb travar, não pode haver duas
