@@ -83,4 +83,5 @@ vpsctl backup status                              # rotina de backup
 | `docs/AGENTES.md` | **contrato operacional (leia primeiro)** |
 | `docs/ARQUITETURA.md` | por que proot, CGNAT, SELinux, túnel |
 | `docs/EXEMPLOS.md` | receitas por tipo de projeto |
+| `docs/LICOES.md` | aprendizados de implantação (cache/SW, login Google, SSE, agente de IA) |
 | `examples/app-node/` | esqueleto API + SPA numa porta |

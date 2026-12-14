@@ -4,6 +4,20 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) ·
 versionamento semântico. Cada tag `vX.Y.Z` corresponde a um estado que rodou no
 aparelho.
 
+## [1.3.0] — 2026-12-14
+
+### Adicionado
+
+- **`EXTRA_HOSTS`**: expõe um mesmo app num segundo hostname do túnel, direto na
+  porta do app (ex.: `EXTRA_HOSTS="auth.seudominio.com=9004"`). Usado para o
+  login com Google no app Android pelo navegador do sistema. Aplicar com
+  `vpsctl edge restart` (e criar o CNAME do novo host).
+- **`docs/LICOES.md`**: aprendizados de implantação destilados do MeuApp —
+  streaming SSE atrás do túnel, login Google (GIS no navegador + OAuth pelo
+  navegador do sistema no app), cache de SPA/service worker, agente de IA
+  (orçamento, cache de prompt, contexto, paralelo, retry), backup e checklist
+  para o próximo projeto.
+
 ## [1.2.0] — 2026-12-14
 
 ### Adicionado
