@@ -132,6 +132,12 @@ Detalhes que já quebraram na prática:
   recusa o módulo e a página fica branca.
 - **Tempo real**: SSE (`text/event-stream`) é mais simples que WebSocket atrás de
   túnel; mande um `: ping` a cada 25 s para o Cloudflare não cortar em ~100 s.
+  Resposta SSE precisa de `Cache-Control: no-cache, no-transform` e
+  `X-Accel-Buffering: no`; erro depois do 200 vira evento `error` (ver
+  `docs/LICOES.md` §1.1 e §6.6).
+- **Cache de SPA**: `index.html`, `sw.js`/`registerSW.js`/`workbox-*` e o
+  manifest **nunca** podem ir para cache (`no-store`); só `/assets/*` com hash
+  é `immutable`. Sem isso o deploy não chega ao usuário (ver `docs/LICOES.md` §3).
 - **Sessão**: cookie `httpOnly` + `SameSite=Lax`. No app Android (WebView) o
   cookie persiste entre aberturas.
 - **Deploy**: `rsync` do `dist/` e do bundle do servidor; reinicie com

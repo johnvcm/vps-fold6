@@ -535,4 +535,4 @@ $PREFIX/var/lib/proot-distro/containers/<vps-nome>/
 ~/vps/apps/<nome>/site/       arquivos estáticos (servidos direto pelo Caddy)
 ```
 
-Documentação complementar: [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) · [`docs/EXEMPLOS.md`](docs/EXEMPLOS.md) · [`docs/HARDWARE.md`](docs/HARDWARE.md)
+Documentação complementar: [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) · [`docs/EXEMPLOS.md`](docs/EXEMPLOS.md) · [`docs/LICOES.md`](docs/LICOES.md) · [`docs/HARDWARE.md`](docs/HARDWARE.md)
