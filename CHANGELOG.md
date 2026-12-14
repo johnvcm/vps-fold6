@@ -4,6 +4,31 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) ·
 versionamento semântico. Cada tag `vX.Y.Z` corresponde a um estado que rodou no
 aparelho.
 
+## [1.1.0] — 2026-12-14
+
+### Adicionado
+
+- **Modo restic** no backup diário: snapshots deduplicados e incrementais,
+  cifrados no cliente, com retenção 7 diários / 4 semanais / 6 mensais
+  (`RESTIC_REPOSITORY`, `RESTIC_KEEP_*`). O `.tgz` continua disponível como
+  fallback quando o restic não está configurado.
+- `vpsctl backup init` cria a senha do repositório (`~/vps/etc/restic.pass`,
+  0600) e o repositório.
+
+### Corrigido
+
+- `restic backup` sai com código **3** no Android (xattr negado em `/data`) mesmo
+  salvando o snapshot; era tratado como falha e o `.tgz` rodava por cima.
+- Retenção por idade (`rclone delete --min-age`) nunca toca no repositório
+  restic — faria o backup inteiro desaparecer. O `prune` do restic poda.
+- `prune` passou a rodar só aos domingos (reescreve pacotes, ~1 min).
+
+### Medido
+
+Dois snapshots completos do mesmo conteúdo no Drive: **1,754 MiB → 1,813 MiB**
+(59 KB de diferença) para 3,47 MiB de dados. No modo `.tgz` seriam 1,7 MB por
+dia, para sempre.
+
 ## [1.0.0] — 2026-12-13
 
 Primeira versão considerada estável: o kit instalou, publicou com domínio,
