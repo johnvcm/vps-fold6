@@ -837,6 +837,8 @@ cmd_backup() {
       echo "     vpsctl backup"
       echo
       note "o arquivo inclui segredos.tgz (chaves do túnel, tailnet e SSH): deixe a pasta do Drive privada" ;;
+    senha|recuperacao|recuperação)
+      backup_recovery_publicar ;;
     init)
       command -v restic >/dev/null 2>&1 || die "restic não instalado (pkg install restic)"
       [ -n "${RESTIC_REPOSITORY:-}" ] || die "defina RESTIC_REPOSITORY em $ETC_DIR/global.env (ex.: rclone:gdrive:backups/fold6)"
@@ -856,7 +858,9 @@ cmd_backup() {
         info "criando repositório em $RESTIC_REPOSITORY"
         restic init 2>&1 | tail -2
       fi
-      hr; ok "pronto"; info "rode: vpsctl backup" ;;
+      hr
+      [ -n "${BACKUP_RECOVERY_REMOTE:-}" ] && backup_recovery_publicar
+      ok "pronto"; info "rode: vpsctl backup" ;;
     agora|"")
       info "backup agora"
       local antes; antes=$(du -sm "${RESTIC_REPOSITORY#rclone:}" 2>/dev/null | cut -f1 || echo "")
@@ -875,7 +879,7 @@ cmd_backup() {
         fi
       fi ;;
     *)
-      die "uso: vpsctl backup [agora|status|drive]" ;;
+      die "uso: vpsctl backup [agora|status|drive|senha|init]" ;;
   esac
 }
 

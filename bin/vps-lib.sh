@@ -58,6 +58,9 @@ load_global() {
   : "${RESTIC_KEEP_DAILY:=7}"
   : "${RESTIC_KEEP_WEEKLY:=4}"
   : "${RESTIC_KEEP_MONTHLY:=6}"
+  # Onde deixar a cópia de recuperação (senha do repositório + instruções).
+  # Fica FORA do repositório restic, num diretório próprio.
+  : "${BACKUP_RECOVERY_REMOTE:=}"
   : "${EDGE_TLS_HOST:=}"
   : "${EDGE_TLS_CERT:=}"
   : "${EDGE_TLS_KEY:=}"
@@ -65,7 +68,8 @@ load_global() {
          RCLONE_REMOTE EDGE_ENABLED APP_PORT_BASE TZ_APP PG_PORT REDIS_PORT \
          EDGE_TLS_HOST EDGE_TLS_CERT EDGE_TLS_KEY \
          BACKUP_HORA BACKUP_DIAS RESTIC_REPOSITORY \
-         RESTIC_KEEP_DAILY RESTIC_KEEP_WEEKLY RESTIC_KEEP_MONTHLY
+         RESTIC_KEEP_DAILY RESTIC_KEEP_WEEKLY RESTIC_KEEP_MONTHLY \
+         BACKUP_RECOVERY_REMOTE
 }
 
 # ------------------------------------------------------------------ bancos nativos
@@ -1103,4 +1107,76 @@ backup_status() {
       [ "$h" -lt "${ok_h:-999999}" ] && printf '%-14s %s\n' "última falha" "há ${h}h (veja logs/backup.log)"
     fi
   fi
+}
+
+
+# ------------------------------------------------------- recuperação do backup
+# A senha do repositório restic só existe no aparelho. Se ele morrer, os
+# snapshots no Drive ficam ilegíveis. Esta rotina publica uma cópia para
+# recuperação num diretório separado do repositório.
+#
+# Trade-off explícito: com a senha ao lado do backup, quem obtiver acesso ao
+# Drive consegue ler tudo. Ela protege contra Google, contra arquivo vazado
+# isoladamente e contra aparelho roubado — não contra conta do Drive
+# comprometida. Por isso o diretório de recuperação é separado e pode ser
+# movido para outro provedor depois.
+backup_recovery_publicar() {
+  local destino="${BACKUP_RECOVERY_REMOTE:-}" senha
+  [ -s "$RESTIC_PASS" ] || { warn "senha do repositório não existe (rode: vpsctl backup init)"; return 1; }
+  senha=$(cat "$RESTIC_PASS")
+
+  echo "${C_BLD}SENHA DO REPOSITÓRIO (guarde também no gerenciador de senhas):${C_RESET}"
+  echo
+  echo "    $senha"
+  echo
+
+  if [ -z "$destino" ]; then
+    note "BACKUP_RECOVERY_REMOTE não configurado — só mostrei a senha."
+    note "para publicar: echo 'BACKUP_RECOVERY_REMOTE=gdrive:backups/fold6-recuperacao' >> $ETC_DIR/global.env"
+    return 0
+  fi
+  command -v rclone >/dev/null 2>&1 || { warn "rclone não instalado"; return 1; }
+
+  local tmp; tmp=$(mktemp -d)
+  printf '%s\n' "$senha" > "$tmp/restic.pass"
+  cat > "$tmp/COMO-RESTAURAR.txt" <<EOF
+RECUPERAÇÃO DO BACKUP DO FOLD
+=============================
+
+Este diretório contém a senha do repositório restic dos backups do celular.
+
+REPOSITÓRIO: ${RESTIC_REPOSITORY}
+SENHA:       ver restic.pass (ao lado)
+
+RESTAURAR (em qualquer computador com restic e rclone):
+
+  # 1. configure o rclone com a MESMA conta Google
+  rclone config
+
+  # 2. aponte para o repositório e informe a senha
+  export RESTIC_REPOSITORY="${RESTIC_REPOSITORY}"
+  export RESTIC_PASSWORD_FILE=./restic.pass
+
+  # 3. veja o que existe
+  restic snapshots
+
+  # 4. restaure tudo para uma pasta
+  restic restore latest --target ./restaurado
+
+  # 5. banco de um projeto (o dump está dentro do snapshot)
+  restic dump latest "/data/data/com.termux/files/home/vps/state/backup-stage/meuapp.sql.gz" | gunzip | psql ...
+
+ Observação: os caminhos dentro do snapshot são do celular
+ (/data/data/com.termux/files/home/...). Use --target e navegue.
+
+Publicado em: $(date '+%Y-%m-%d %H:%M')
+EOF
+  if rclone copy "$tmp" "$destino" --no-traverse >/dev/null 2>&1; then
+    ok "cópia de recuperação publicada em $destino"
+    printf '%s recuperação publicada em %s\n' "$(date '+%Y-%m-%d %H:%M')" "$destino" >> "$LOG_DIR/backup.log"
+  else
+    warn "falhou publicar a recuperação em $destino"
+    rm -rf "$tmp"; return 1
+  fi
+  rm -rf "$tmp"
 }

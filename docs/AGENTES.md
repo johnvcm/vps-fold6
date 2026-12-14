@@ -108,6 +108,15 @@ Em modo restic, **nunca** aplique retenção por idade no destino: o `forget
 --prune` do restic é quem poda. Um `rclone delete --min-age` no repositório
 destrói o backup inteiro.
 
+Três detalhes do restic no Android que custam tempo:
+
+- **Código de saída 3 é sucesso.** O sistema nega `xattr` em `/data`, o restic
+  avisa e sai com 3 mesmo salvando o snapshot. Tratar 3 como falha faz o backup
+  rodar duas vezes.
+- **Não existe `--no-xattrs`** no build do Termux; a flag derruba o comando.
+- **A senha precisa existir fora do aparelho.** `vpsctl backup senha` publica a
+  cópia de recuperação; sem ela, aparelho perdido = backup ilegível.
+
 `vpsctl doctor` acusa `✖` quando o backup local ou o envio ao Drive passa de
 48 h sem sucesso. Se você mudar a rotina, mantenha essa checagem: backup que
 para em silêncio é o mesmo que não existir.

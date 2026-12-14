@@ -4,6 +4,22 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) ·
 versionamento semântico. Cada tag `vX.Y.Z` corresponde a um estado que rodou no
 aparelho.
 
+## [1.2.0] — 2026-12-14
+
+### Adicionado
+
+- **Cópia de recuperação do backup**: `vpsctl backup senha` publica a senha do
+  repositório e um `COMO-RESTAURAR.txt` em `BACKUP_RECOVERY_REMOTE` (fora do
+  repositório). O `backup init` publica automaticamente quando a variável está
+  definida. Sem isso, aparelho perdido significava backups ilegíveis.
+- Documentação do trade-off de segurança (protege contra Google/arquivo
+  isolado/aparelho roubado; não contra conta do Drive comprometida).
+
+### Corrigido
+
+- `--no-xattrs` não existe no restic 0.20 do Termux (derrubava o backup).
+- Saída com código 3 (xattr negado no Android) é sucesso, não falha.
+
 ## [1.1.0] — 2026-12-14
 
 ### Adicionado

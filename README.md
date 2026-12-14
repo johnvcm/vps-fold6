@@ -375,6 +375,7 @@ Android morre junto com o app).
 vpsctl backup init       # uma vez: cria senha e repositório
 vpsctl backup            # snapshot agora
 vpsctl backup status     # modo, repositório, snapshots, retenção
+vpsctl backup senha      # mostra a senha e publica a cópia de recuperação
 vpsctl backup drive      # passo a passo para autorizar o Google Drive
 ```
 
@@ -410,9 +411,29 @@ O que entra em cada snapshot:
 | `global.env`, `Caddyfile`, `cloudflared.yml`, `tunnel-id` | configuração da borda |
 | `segredos/` | `cert.pem` do túnel, estado do tailscaled, chaves SSH, `credentials.json` |
 
-> **A senha do repositório** (restic) fica em `~/vps/etc/restic.pass`. Sem ela os
-> snapshots são **irrecuperáveis** — guarde uma cópia no gerenciador de senhas.
-> E o `segredos/` do snapshot contém credenciais: mantenha o destino privado.
+**A senha do repositório** fica em `~/vps/etc/restic.pass`. Sem ela os snapshots
+são **irrecuperáveis** — e se ela existir só no celular, a morte do aparelho
+leva o backup junto. Por isso:
+
+```bash
+vpsctl backup senha
+```
+
+Ele mostra a senha no terminal **e publica uma cópia de recuperação** em
+`BACKUP_RECOVERY_REMOTE` (por padrão `gdrive:backups/fold6-recuperacao`), com
+`restic.pass` e um `COMO-RESTAURAR.txt`. O `backup init` já faz isso
+automaticamente quando a variável está definida.
+
+> **O que essa cópia protege e o que não protege.** Com a senha ao lado dos
+> dados, quem tiver acesso à sua conta do Drive consegue abrir os snapshots.
+> Ela continua protegendo contra o Google, contra um arquivo vazado sozinho e
+> contra o aparelho ser roubado — mas **não** contra a conta do Drive
+> comprometida. O diretório de recuperação é separado justamente para poder ser
+> movido a outro provedor depois. Guarde a senha também no gerenciador de
+> senhas: duas cópias, dois fracassos independentes.
+>
+> O `segredos/` do snapshot contém credenciais de túnel, tailnet e SSH:
+> mantenha o destino privado.
 
 **Google Drive, uma vez só:**
 
