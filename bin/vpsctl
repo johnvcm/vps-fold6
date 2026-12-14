@@ -837,16 +837,42 @@ cmd_backup() {
       echo "     vpsctl backup"
       echo
       note "o arquivo inclui segredos.tgz (chaves do túnel, tailnet e SSH): deixe a pasta do Drive privada" ;;
+    init)
+      command -v restic >/dev/null 2>&1 || die "restic não instalado (pkg install restic)"
+      [ -n "${RESTIC_REPOSITORY:-}" ] || die "defina RESTIC_REPOSITORY em $ETC_DIR/global.env (ex.: rclone:gdrive:backups/fold6)"
+      if [ -s "$RESTIC_PASS" ]; then
+        ok "senha do repositório já existe em $RESTIC_PASS (não vou sobrescrever)"
+      else
+        mkdir -p "$ETC_DIR"
+        openssl rand -base64 24 > "$RESTIC_PASS" 2>/dev/null || head -c 32 /dev/urandom | base64 > "$RESTIC_PASS"
+        chmod 600 "$RESTIC_PASS"
+        warn "senha criada em $RESTIC_PASS"
+        note "SEM esta senha os snapshots são irrecuperáveis. Guarde no seu gerenciador de senhas."
+      fi
+      restic_env
+      if restic snapshots >/dev/null 2>&1; then
+        ok "repositório já existe"
+      else
+        info "criando repositório em $RESTIC_REPOSITORY"
+        restic init 2>&1 | tail -2
+      fi
+      hr; ok "pronto"; info "rode: vpsctl backup" ;;
     agora|"")
       info "backup agora"
-      backup_rodar
-      local arq; arq=$(ls -1t "$BACKUP_DIR"/*.tgz 2>/dev/null | head -1)
-      if [ -n "$arq" ]; then
-        ok "backup: $(basename "$arq") ($(du -sh "$arq" | cut -f1))"
-        [ -n "${RCLONE_REMOTE:-}" ] && info "enviado para $RCLONE_REMOTE (veja: vpsctl backup status)"
+      local antes; antes=$(du -sm "${RESTIC_REPOSITORY#rclone:}" 2>/dev/null | cut -f1 || echo "")
+      backup_rodar || { warn "não gerei backup — veja $LOG_DIR/backup.log"; return 1; }
+      if restic_ok; then
+        restic_env
+        local linha; linha=$(restic snapshots --latest 1 2>/dev/null | sed -n '3p')
+        ok "snapshot no repositório"
+        [ -n "$linha" ] && echo "  $linha"
+        info "retenção: ${RESTIC_KEEP_DAILY} diários · ${RESTIC_KEEP_WEEKLY} semanais · ${RESTIC_KEEP_MONTHLY} mensais"
       else
-        warn "não gerei backup — veja $LOG_DIR/backup.log"
-        return 1
+        local arq; arq=$(ls -1t "$BACKUP_DIR"/*.tgz 2>/dev/null | head -1)
+        if [ -n "$arq" ]; then
+          ok "backup: $(basename "$arq") ($(du -sh "$arq" | cut -f1))"
+          [ -n "${RCLONE_REMOTE:-}" ] && info "enviado para $RCLONE_REMOTE"
+        fi
       fi ;;
     *)
       die "uso: vpsctl backup [agora|status|drive]" ;;
@@ -926,12 +952,17 @@ cmd_doctor() {
   # dois dias sem sucesso significa que algo quebrou (e ninguém percebeu).
   local bh
   if bh=$(backup_idade_horas "$BACKUP_OK_LOCAL"); then
-    if [ "$bh" -le 48 ]; then check "backup local (há ${bh}h)" 0
+    if restic_ok; then
+      if [ "$bh" -le 48 ]; then check "snapshot restic (há ${bh}h)" 0
+      else check "snapshot restic parado (há ${bh}h)" 1; fi
+    elif [ "$bh" -le 48 ]; then check "backup local (há ${bh}h)" 0
     else check "backup local parado (há ${bh}h)" 1; fi
   else
-    check "backup local nunca rodou" 1
+    check "backup nunca rodou" 1
   fi
-  if [ -n "${RCLONE_REMOTE:-}" ]; then
+  if restic_ok; then
+    note "backup: restic em ${RESTIC_REPOSITORY#rclone:} (envio implícito)"
+  elif [ -n "${RCLONE_REMOTE:-}" ]; then
     if bh=$(backup_idade_horas "$BACKUP_OK_REMOTO"); then
       if [ "$bh" -le 48 ]; then check "backup no Drive (há ${bh}h)" 0
       else check "backup no Drive parado (há ${bh}h)" 1; fi

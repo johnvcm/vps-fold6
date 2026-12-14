@@ -366,42 +366,53 @@ E o `start.sh` do projeto precisa carregá-lo:
 `vpsctl backup` inclui o `/srv` do container, então o `secrets.env` entra no
 backup — guarde-o com o mesmo cuidado do resto.
 
-### Backup (diário, automático)
+### Backup (diário, deduplicado)
 
-O watchdog faz **um backup por dia**, na hora configurada, sem depender de
-`cron` — que no Android morre junto com o app se não houver wake-lock.
+O watchdog faz **um snapshot por dia** na hora configurada, sem `cron` (que no
+Android morre junto com o app).
 
 ```bash
-vpsctl backup            # roda agora
-vpsctl backup status     # último, agendamento, destino, tamanho
+vpsctl backup init       # uma vez: cria senha e repositório
+vpsctl backup            # snapshot agora
+vpsctl backup status     # modo, repositório, snapshots, retenção
 vpsctl backup drive      # passo a passo para autorizar o Google Drive
 ```
 
-Configuração em `~/vps/etc/global.env`:
+Dois modos, escolhidos por `RESTIC_REPOSITORY` no `~/vps/etc/global.env`:
+
+| modo | como funciona | quando usar |
+|---|---|---|
+| **restic** (recomendado) | snapshots **deduplicados e incrementais**, cifrados no cliente, com política de retenção | muitos projetos; quer que 15 GB durem meses |
+| `.tgz` | um arquivo completo por dia | sem restic instalado; quer um arquivo simples de copiar |
 
 ```bash
-BACKUP_HORA=3              # hora local do backup (0-23)
-BACKUP_DIAS=14             # quantos dias manter, local e no Drive
-RCLONE_REMOTE=gdrive:backups/fold6   # vazio = só local
+# restic
+RESTIC_REPOSITORY=rclone:gdrive:backups/fold6
+RESTIC_KEEP_DAILY=7
+RESTIC_KEEP_WEEKLY=4
+RESTIC_KEEP_MONTHLY=6
+
+# .tgz
+BACKUP_DIAS=14
+RCLONE_REMOTE=gdrive:backups/fold6
 ```
 
-Cada execução gera **um arquivo** em `~/vps/backups/<data>.tgz` contendo:
+**Por que restic:** o mesmo bloco de dados é gravado uma vez. Medido no Fold:
+dois snapshots completos do mesmo conteúdo ocuparam **1,75 MiB e 1,81 MiB** —
+59 KB de diferença. No modo `.tgz` seriam 1,7 MB por dia, para sempre.
+
+O que entra em cada snapshot:
 
 | item | o que é |
 |---|---|
 | `*.sql.gz` | `pg_dump` de cada projeto com Postgres |
-| `*-srv.tgz` | `/srv` do container (código, dados, `.env`), sem `node_modules`/`.venv`/`.git` |
-| `*-apps.tgz` | `app.env`, `site/` de estáticos e `data/` de imagens |
+| `/srv` de cada container | código, `dist`, `app.env`, `secrets.env` (sem `node_modules`/`.venv`/`.git`) |
 | `global.env`, `Caddyfile`, `cloudflared.yml`, `tunnel-id` | configuração da borda |
-| `segredos.tgz` | `~/.cloudflared/cert.pem`, `~/.ts/tailscaled.state`, chaves SSH e `edge/credentials.json` |
+| `segredos/` | `cert.pem` do túnel, estado do tailscaled, chaves SSH, `credentials.json` |
 
-> **Atenção:** `segredos.tgz` existe para o restore funcionar (túnel, tailnet,
-> SSH). Ele contém credenciais — mantenha a pasta do Drive privada e trate o
-> arquivo como senha.
-
-O `vpsctl doctor` vigia a rotina: se o backup local **ou** o envio ao Drive
-ficarem mais de 48 h sem sucesso, ele acusa `✖` em vez de deixar você descobrir
-no dia em que precisar.
+> **A senha do repositório** (restic) fica em `~/vps/etc/restic.pass`. Sem ela os
+> snapshots são **irrecuperáveis** — guarde uma cópia no gerenciador de senhas.
+> E o `segredos/` do snapshot contém credenciais: mantenha o destino privado.
 
 **Google Drive, uma vez só:**
 
@@ -409,19 +420,21 @@ no dia em que precisar.
 pkg install rclone
 rclone config          # nome: gdrive · tipo: drive · autorize no navegador
 rclone lsd gdrive:     # tem que listar suas pastas
-echo 'RCLONE_REMOTE=gdrive:backups/fold6' >> ~/vps/etc/global.env
-vpsctl backup          # prova: o arquivo aparece no Drive
 ```
 
-**Restaurar** (num aparelho novo ou depois de um reset):
+Para não depender do `client_id` compartilhado do rclone (limitado a partir de
+abr/2027), crie o seu: Google Cloud → projeto → ativar Drive API → cliente OAuth
+tipo "Desktop" → **Publicar app** (sem isso o token expira em 7 dias). É grátis.
+
+**Restaurar:**
 
 ```bash
-tar -xzf 2026-12-13-030000.tgz -C /tmp/restore
-gunzip -c /tmp/restore/*/<app>.sql.gz | psql -h 127.0.0.1 -U <usuario> <banco>
-tar -xzf /tmp/restore/*/<app>-srv.tgz -C <rootfs>/srv
+restic snapshots                                  # escolha o snapshot
+restic restore latest --target /tmp/restore       # tudo
+restic dump latest '.../meuapp.sql.gz' | gunzip | psql -h 127.0.0.1 -U meuapp meuappdb
 ```
 
-Os nomes de banco/usuário estão no `<app>.meta.env` do mesmo pacote.
+O `vpsctl doctor` acusa `✖` se o último snapshot passar de 48 h.
 
 ---
 

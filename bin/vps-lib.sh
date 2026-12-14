@@ -52,14 +52,20 @@ load_global() {
   : "${EDGE_HTTPS_PORT:=8443}"
   # backup diário
   : "${BACKUP_HORA:=3}"          # hora local (0-23) em que o backup deve rodar
-  : "${BACKUP_DIAS:=14}"         # quantos dias manter, local e no Drive
+  : "${BACKUP_DIAS:=14}"         # retenção do modo .tgz (sem restic)
+  # restic: snapshots deduplicados. Ex.: rclone:gdrive:backups/fold6
+  : "${RESTIC_REPOSITORY:=}"
+  : "${RESTIC_KEEP_DAILY:=7}"
+  : "${RESTIC_KEEP_WEEKLY:=4}"
+  : "${RESTIC_KEEP_MONTHLY:=6}"
   : "${EDGE_TLS_HOST:=}"
   : "${EDGE_TLS_CERT:=}"
   : "${EDGE_TLS_KEY:=}"
   export DEFAULT_DISTRO EDGE_HTTP_PORT EDGE_HTTPS_PORT TUNNEL_TOKEN TUNNEL_NAME \
          RCLONE_REMOTE EDGE_ENABLED APP_PORT_BASE TZ_APP PG_PORT REDIS_PORT \
          EDGE_TLS_HOST EDGE_TLS_CERT EDGE_TLS_KEY \
-         BACKUP_HORA BACKUP_DIAS
+         BACKUP_HORA BACKUP_DIAS RESTIC_REPOSITORY \
+         RESTIC_KEEP_DAILY RESTIC_KEEP_WEEKLY RESTIC_KEEP_MONTHLY
 }
 
 # ------------------------------------------------------------------ bancos nativos
@@ -866,7 +872,94 @@ backup_devido() {
   [ $((10#$hora)) -ge $((10#$BACKUP_HORA)) ]
 }
 
+RESTIC_PASS="$ETC_DIR/restic.pass"
+
+restic_ok() { command -v restic >/dev/null 2>&1 && [ -n "${RESTIC_REPOSITORY:-}" ] && [ -s "$RESTIC_PASS" ]; }
+
+restic_env() {
+  export RESTIC_REPOSITORY="$RESTIC_REPOSITORY"
+  export RESTIC_PASSWORD_FILE="$RESTIC_PASS"
+}
+
+# Um snapshot deduplicado. Monta um diretório efêmero com dumps e segredos e
+# manda junto com /srv de cada projeto; o restic guarda só o que mudou.
+backup_restic() {
+  restic_env
+  local stage="$STATE_DIR/backup-stage" app
+  rm -rf "$stage"; mkdir -p "$stage"
+
+  cp "$ETC_DIR/global.env" "$stage/global.env" 2>/dev/null || true
+  cp "$EDGE_DIR/Caddyfile" "$stage/Caddyfile" 2>/dev/null || true
+  cp "$EDGE_DIR/cloudflared.yml" "$stage/cloudflared.yml" 2>/dev/null || true
+  cp "$EDGE_DIR/tunnel-id" "$stage/tunnel-id" 2>/dev/null || true
+  mkdir -p "$stage/segredos"
+  cp "$HOME/.cloudflared/cert.pem" "$stage/segredos/" 2>/dev/null || true
+  cp "$HOME/.ts/tailscaled.state" "$stage/segredos/tailscaled.state" 2>/dev/null || true
+  cp "$HOME/.ssh/id_ed25519" "$HOME/.ssh/id_ed25519.pub" "$HOME/.ssh/authorized_keys" "$stage/segredos/" 2>/dev/null || true
+  cp "$EDGE_DIR/credentials.json" "$stage/segredos/" 2>/dev/null || true
+  chmod -R go-rwx "$stage" 2>/dev/null || true
+
+  for app in $(list_apps); do
+    cp "$APPS_DIR/$app/meta.env" "$stage/$app.meta.env" 2>/dev/null || true
+    [ "$(get_meta "$app" TIPO)" = "static" ] && continue
+    rootfs_ok "$app" || continue
+    local pg pgdb pguser pgpass
+    pg=$(get_meta "$app" PG_PORT 2>/dev/null || true)
+    if [ -n "$pg" ] && pg_running; then
+      pgdb=$(get_meta "$app" PG_DB || true); pguser=$(get_meta "$app" PG_USER || true)
+      pgpass=$(get_meta "$app" PG_PASS || true)
+      [ -n "$pgdb" ] && PGPASSWORD="$pgpass" pg_dump -h 127.0.0.1 -p "$pg" -U "$pguser" "$pgdb" \
+        2>/dev/null | gzip > "$stage/$app.sql.gz" || rm -f "$stage/$app.sql.gz"
+    fi
+  done
+
+  local alvos=("$stage" "$APPS_DIR")
+  for app in $(list_apps); do
+    [ "$(get_meta "$app" TIPO)" = "static" ] && continue
+    [ -d "$(rootfs_of "$app")/srv" ] && alvos+=("$(rootfs_of "$app")/srv")
+  done
+
+  # O Android nega xattr em /data (user.serial): o restic avisa e sai com
+  # código 3 mesmo tendo salvo o snapshot. Por isso 0 e 3 são sucesso.
+  local rc=0
+  restic backup --tag vps-fold6 --host fold6 \
+    --exclude node_modules --exclude .venv --exclude .git --exclude '*.log' \
+    "${alvos[@]}" >> "$LOG_DIR/backup.log" 2>&1 || rc=$?
+  # 0 = ok; 3 = salvou, mas algo não pôde ser lido (aviso). Outros = falha real.
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then
+    printf '%s restic backup saiu com %s\n' "$(date '+%Y-%m-%d %H:%M')" "$rc" >> "$LOG_DIR/backup.log"
+    return 1
+  fi
+
+  # forget é barato; prune (que reescreve pacotes) custa ~1 min. Roda aos
+  # domingos, quando o custo não incomoda.
+  if [ "$(date +%u)" = "7" ]; then
+    restic forget --prune \
+      --keep-daily "$RESTIC_KEEP_DAILY" --keep-weekly "$RESTIC_KEEP_WEEKLY" \
+      --keep-monthly "$RESTIC_KEEP_MONTHLY" >> "$LOG_DIR/backup.log" 2>&1 || true
+  else
+    restic forget \
+      --keep-daily "$RESTIC_KEEP_DAILY" --keep-weekly "$RESTIC_KEEP_WEEKLY" \
+      --keep-monthly "$RESTIC_KEEP_MONTHLY" >> "$LOG_DIR/backup.log" 2>&1 || true
+  fi
+
+  rm -rf "$stage"
+  date +%s > "$BACKUP_OK_LOCAL"
+  printf '%s snapshot restic ok\n' "$(date '+%Y-%m-%d %H:%M')" >> "$LOG_DIR/backup.log"
+}
+
 backup_rodar() {
+  if restic_ok; then
+    if backup_restic; then
+      echo "$(date +%Y-%m-%d)" > "$BACKUP_MARCA"
+      return 0
+    fi
+    printf '%s restic FALHOU, caindo para .tgz\n' "$(date '+%Y-%m-%d %H:%M')" >> "$LOG_DIR/backup.log"
+  fi
+  backup_tgz
+}
+
+backup_tgz() {
   local stamp dir app pg size
   stamp=$(date +%Y%m%d-%H%M%S)
   dir="$BACKUP_DIR/$stamp"
@@ -942,10 +1035,18 @@ backup_enviar() {
 
 backup_limpar() {
   local dias="${BACKUP_DIAS:-14}"
+  # Em modo restic, o repositório NUNCA pode ser tocado por retenção baseada em
+  # idade: o restic já poda por política (forget --prune). Um delete por idade
+  # aqui destruiria o repositório.
+  if restic_ok; then
+    find "$BACKUP_DIR" -maxdepth 1 -name '*.tgz' -mtime "+$dias" -delete 2>/dev/null || true
+    return 0
+  fi
   # local: apaga .tgz mais velhos que N dias
   find "$BACKUP_DIR" -maxdepth 1 -name '*.tgz' -mtime "+$dias" -delete 2>/dev/null || true
-  # pastas antigas do formato anterior
-  find "$BACKUP_DIR" -maxdepth 1 -type d -mtime "+$dias" -exec rm -rf {} + 2>/dev/null || true
+  # pastas do formato antigo (AAAAmmdd-HHMMSS), nunca um repositório restic
+  find "$BACKUP_DIR" -maxdepth 1 -type d -mtime "+$dias" -name '[0-9]*-[0-9]*' \
+    -exec rm -rf {} + 2>/dev/null || true
   # remoto: mesma janela
   if [ -n "${RCLONE_REMOTE:-}" ] && command -v rclone >/dev/null 2>&1; then
     rclone delete "$RCLONE_REMOTE" --min-age "${dias}d" >> "$LOG_DIR/backup.log" 2>&1 || true
@@ -965,16 +1066,32 @@ backup_status() {
   local ultimo; ultimo=$(backup_ultimo_dia)
   printf '%-14s %s\n' "último" "${ultimo:-nunca}"
   printf '%-14s %s\n' "agendado" "todo dia às ${BACKUP_HORA}h (pelo watchdog)"
-  printf '%-14s %s\n' "retenção" "${BACKUP_DIAS} dias"
-  printf '%-14s %s\n' "destino" "${RCLONE_REMOTE:-só local ($BACKUP_DIR)}"
+  if restic_ok; then
+    restic_env
+    local n; n=$(restic snapshots --json 2>/dev/null | grep -o '"short_id"' | wc -l | tr -d ' ')
+    printf '%-14s %s\n' "modo" "restic (deduplicado, incremental)"
+    printf '%-14s %s\n' "repositório" "$RESTIC_REPOSITORY"
+    printf '%-14s %s\n' "snapshots" "${n:-?}"
+    printf '%-14s %s\n' "retenção" "${RESTIC_KEEP_DAILY} diários · ${RESTIC_KEEP_WEEKLY} semanais · ${RESTIC_KEEP_MONTHLY} mensais"
+  else
+    printf '%-14s %s\n' "modo" "tgz (completo por dia)"
+    printf '%-14s %s\n' "retenção" "${BACKUP_DIAS} dias"
+  fi
+  if restic_ok; then
+    :
+  else
+    printf '%-14s %s\n' "destino" "${RCLONE_REMOTE:-só local ($BACKUP_DIR)}"
+  fi
   printf '%-14s %s\n' "tamanho" "$(du -sh "$BACKUP_DIR" 2>/dev/null | cut -f1 || echo -)"
   local h
+  local rotulo="local ok"
+  restic_ok && rotulo="último snap"
   if h=$(backup_idade_horas "$BACKUP_OK_LOCAL"); then
-    printf '%-14s %s\n' "local ok" "há ${h}h"
+    printf '%-14s %s\n' "$rotulo" "há ${h}h"
   else
-    printf '%-14s %s\n' "local ok" "nunca"
+    printf '%-14s %s\n' "$rotulo" "nunca"
   fi
-  if [ -n "${RCLONE_REMOTE:-}" ]; then
+  if [ -n "${RCLONE_REMOTE:-}" ] && ! restic_ok; then
     if h=$(backup_idade_horas "$BACKUP_OK_REMOTO"); then
       printf '%-14s %s\n' "drive ok" "há ${h}h"
     else

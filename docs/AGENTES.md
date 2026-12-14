@@ -100,8 +100,13 @@ vpsctl backup status
 vpsctl backup
 ```
 
-Se mexer em dados importantes, rode `vpsctl backup` **antes** e confira o
-tamanho do `.tgz` — backup vazio passa silencioso.
+Se mexer em dados importantes, rode `vpsctl backup` **antes** e confira com
+`vpsctl backup status` (modo, repositório e número de snapshots) — backup vazio
+passa silencioso.
+
+Em modo restic, **nunca** aplique retenção por idade no destino: o `forget
+--prune` do restic é quem poda. Um `rclone delete --min-age` no repositório
+destrói o backup inteiro.
 
 `vpsctl doctor` acusa `✖` quando o backup local ou o envio ao Drive passa de
 48 h sem sucesso. Se você mudar a rotina, mantenha essa checagem: backup que
