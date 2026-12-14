@@ -58,6 +58,10 @@ load_global() {
   : "${RESTIC_KEEP_DAILY:=7}"
   : "${RESTIC_KEEP_WEEKLY:=4}"
   : "${RESTIC_KEEP_MONTHLY:=6}"
+  # Hosts extras do túnel, no formato "host=porta host2=porta2". Servem para
+  # expor um mesmo app num segundo nome (ex.: auth.dominio -> porta do app)
+  # sem passar pelo Caddy por caminho.
+  : "${EXTRA_HOSTS:=}"
   # Onde deixar a cópia de recuperação (senha do repositório + instruções).
   # Fica FORA do repositório restic, num diretório próprio.
   : "${BACKUP_RECOVERY_REMOTE:=}"
@@ -69,7 +73,7 @@ load_global() {
          EDGE_TLS_HOST EDGE_TLS_CERT EDGE_TLS_KEY \
          BACKUP_HORA BACKUP_DIAS RESTIC_REPOSITORY \
          RESTIC_KEEP_DAILY RESTIC_KEEP_WEEKLY RESTIC_KEEP_MONTHLY \
-         BACKUP_RECOVERY_REMOTE
+         BACKUP_RECOVERY_REMOTE EXTRA_HOSTS
 }
 
 # ------------------------------------------------------------------ bancos nativos
@@ -691,6 +695,15 @@ gen_tunnel_config() {
       echo "      httpHostHeader: $domain"
       echo "      connectTimeout: 30s"
       echo "      disableChunkedEncoding: false"
+    done
+    # hosts extras: "auth.dominio=9004" -> direto na porta do app
+    for par in ${EXTRA_HOSTS:-}; do
+      local host=${par%%=*} porta=${par##*=}
+      [ -n "$host" ] && [ -n "$porta" ] && [ "$host" != "$porta" ] || continue
+      echo "  - hostname: $host"
+      echo "    service: http://127.0.0.1:$porta"
+      echo "    originRequest:"
+      echo "      connectTimeout: 30s"
     done
     echo "  - service: http_status:404"
   } > "$out"
