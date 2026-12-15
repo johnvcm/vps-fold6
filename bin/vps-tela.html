@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="dark">
 <title>Fold · Painel</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
 <style>
   :root {
     --text: #f5efea;
@@ -55,10 +57,10 @@
     margin: 0 auto;
     /* O furo da câmera do Fold fica no topo central (tela de capa): reserva
        uma faixa escura no alto para nenhum número passar por baixo dele. */
-    padding: max(42px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
-             max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    padding: max(42px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+             max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
     display: grid;
-    gap: 10px 18px;
+    gap: 10px 12px;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr) auto;
     grid-template-areas:
@@ -87,7 +89,7 @@
     display: flex; flex-direction: column;
   }
   .rotulo {
-    font-size: 10px; letter-spacing: .18em; text-transform: uppercase;
+    font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase;
     color: var(--faint); font-weight: 650; margin: 0 0 6px; flex: none;
   }
   .linha-rotulo { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; flex: none; }
@@ -128,76 +130,82 @@
     padding-top: 0;
   }
   .relogio { grid-area: relogio; display: flex; align-items: baseline; gap: 4px; line-height: .82; }
-  .relogio #hora { font-size: clamp(46px, 15.5vw, 72px); font-weight: 680; letter-spacing: -0.05em; }
-  .relogio #seg { font-size: clamp(14px, 4vw, 20px); color: var(--faint); font-weight: 550; }
+  .relogio #hora { font-size: clamp(50px, 17vw, 82px); font-weight: 680; letter-spacing: -0.05em; }
+  .relogio #seg { font-size: clamp(15px, 4.4vw, 22px); color: var(--faint); font-weight: 550; }
   .lado { grid-area: lado; text-align: right; min-width: 0; padding-bottom: 4px; }
-  .lado .dia { font-size: clamp(13px, 3.6vw, 18px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .lado .data { font-size: clamp(11.5px, 3vw, 14px); color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mais { grid-area: mais; margin: 4px 0 0; font-size: clamp(10.5px, 2.8vw, 12.5px); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lado .dia { font-size: clamp(14px, 4vw, 19px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lado .data { font-size: clamp(12px, 3.3vw, 15px); color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mais { grid-area: mais; margin: 4px 0 0; font-size: clamp(11px, 3vw, 13px); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* ---- bateria ---- */
   .bateria-topo { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex: 1; min-height: 0; }
-  .bat-grande { font-size: clamp(44px, 13vw, 62px); font-weight: 680; letter-spacing: -0.04em; line-height: .9; }
+  .bat-grande { font-size: clamp(50px, 15.5vw, 76px); font-weight: 680; letter-spacing: -0.04em; line-height: .9; }
   .bat-grande span { font-size: .42em; font-weight: 550; color: var(--dim); margin-left: 1px; }
   .bat-info { text-align: right; min-width: 0; padding-bottom: 2px; }
-  .status-linha { display: inline-flex; align-items: center; gap: 7px; font-size: clamp(12.5px, 3.2vw, 14px); color: var(--text); font-weight: 550; white-space: nowrap; }
-  .bat-info .sub { margin: 4px 0 0; font-size: clamp(11px, 2.8vw, 12.5px); color: var(--dim); white-space: nowrap; }
+  .status-linha { display: inline-flex; align-items: center; gap: 7px; font-size: clamp(13px, 3.6vw, 15.5px); color: var(--text); font-weight: 550; white-space: nowrap; }
+  .bat-info .sub { margin: 4px 0 0; font-size: clamp(11.5px, 3.1vw, 13.5px); color: var(--dim); white-space: nowrap; }
   .bateria .barra { margin-top: 8px; height: 5px; }
 
   /* ---- cpu / núcleos ---- */
   .cpu-uso { display: inline-flex; align-items: baseline; gap: 12px; }
-  .cpu-uso #cpuUso { font-size: clamp(26px, 7.5vw, 38px); font-weight: 680; letter-spacing: -0.03em; line-height: 1; }
+  .cpu-uso #cpuUso { font-size: clamp(30px, 8.6vw, 42px); font-weight: 680; letter-spacing: -0.03em; line-height: 1; }
   .cpu-uso #cpuUso span { font-size: .5em; color: var(--dim); font-weight: 550; }
   .cpu-uso .sub { font-size: 11px; color: var(--faint); white-space: nowrap; }
-  .nucleos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; margin-top: 8px; flex: 1; align-content: space-evenly; }
-  .nucleo { min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 8px 7px; border-radius: 10px; background: #0b0a0d; }
+  .nucleos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 9px; margin-top: 8px; flex: 1; align-content: space-evenly; }
+  .nucleo { min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 8px 8px; border-radius: 10px; background: #0b0a0d; }
   .nucleo .base { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
-  .nucleo .c { font-size: 10px; font-weight: 650; letter-spacing: .08em; color: var(--faint); }
-  .nucleo .f { font-size: 9.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .nucleo .u { font-size: clamp(17px, 4.8vw, 22px); font-weight: 650; line-height: 1; letter-spacing: -0.02em; white-space: nowrap; }
+  .nucleo .c { font-size: 10.5px; font-weight: 650; letter-spacing: .08em; color: var(--faint); }
+  .nucleo .f { font-size: 10px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nucleo .u { font-size: clamp(19px, 5.6vw, 25px); font-weight: 650; line-height: 1; letter-spacing: -0.02em; white-space: nowrap; }
   .nucleo .u span { font-size: .6em; color: var(--dim); font-weight: 550; }
 
   /* ---- temperaturas ---- */
   .tempos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; flex: 1; align-items: center; }
   .tempo { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-  .tempo .n { font-size: 10.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tempo .v { font-size: clamp(20px, 6vw, 27px); font-weight: 650; letter-spacing: -0.02em; }
+  .tempo .n { font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tempo .v { font-size: clamp(22px, 6.6vw, 30px); font-weight: 650; letter-spacing: -0.02em; }
 
   /* ---- projetos ---- */
   .projetos-lista { display: flex; flex-direction: column; justify-content: space-evenly; flex: 1; min-height: 0; overflow: hidden; }
   .projeto { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px solid #110e14; min-width: 0; }
   .projeto:last-child { border-bottom: 0; }
   .projeto .nome-box { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .projeto .nome { font-size: clamp(15px, 4.2vw, 19px); font-weight: 650; letter-spacing: -0.01em; text-transform: capitalize; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .projeto .dominio { font-size: 10.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .projeto .nome { font-size: clamp(16.5px, 4.9vw, 21px); font-weight: 650; letter-spacing: -0.01em; text-transform: capitalize; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .projeto .dominio { font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .projeto .dir { text-align: right; flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
-  .projeto .ms { font-size: clamp(12px, 3vw, 14px); font-weight: 600; color: var(--text); white-space: nowrap; }
-  .projeto .porta { font-size: 10px; color: var(--faint); white-space: nowrap; }
-  .base-linha { display: flex; flex-wrap: wrap; gap: 3px 9px; margin-top: 5px; padding-top: 6px; border-top: 1px solid var(--line); flex: none; }
-  .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: var(--dim); white-space: nowrap; }
+  .projeto .ms { font-size: clamp(13.5px, 3.8vw, 16px); font-weight: 600; color: var(--text); white-space: nowrap; }
+  .projeto .porta { font-size: 10.5px; color: var(--faint); white-space: nowrap; }
+  .base-linha { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-top: 5px; padding-top: 6px; border-top: 1px solid var(--line); flex: none; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--dim); white-space: nowrap; }
   .chip .ponto { width: 6px; height: 6px; box-shadow: none; }
   .chip b { font-weight: 550; color: var(--faint); }
 
   /* ---- sistema (RAM / disco / backup) ---- */
   .sistema-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; flex: 1; align-content: center; }
   .sis { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .sis .n { font-size: 10.5px; color: var(--faint); }
-  .sis .v { font-size: clamp(19px, 5.4vw, 25px); font-weight: 650; line-height: 1; letter-spacing: -0.02em; white-space: nowrap; }
+  .sis .n { font-size: 11px; color: var(--faint); }
+  .sis .v { font-size: clamp(21px, 6.2vw, 28px); font-weight: 650; line-height: 1; letter-spacing: -0.02em; white-space: nowrap; }
   .sis .v span { font-size: .55em; color: var(--dim); font-weight: 550; }
-  .sis .d { font-size: 10.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sis .d { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sis .barra { margin-top: 2px; height: 3px; }
 
   /* ---- processos ---- */
   .processos-lista { display: flex; flex-direction: column; justify-content: space-evenly; flex: 1; min-height: 0; overflow: hidden; }
   .proc { display: flex; align-items: baseline; gap: 10px; padding: 2.5px 0; border-bottom: 1px solid #110e14; min-width: 0; }
   .proc:last-child { border-bottom: 0; }
-  .proc .nome { flex: 1; min-width: 0; font-size: clamp(12.5px, 3.5vw, 14.5px); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .proc .mem { flex: none; font-size: 12px; color: var(--dim); }
-  .proc .cpu-uso { flex: none; width: 46px; text-align: right; font-size: 11px; color: var(--faint); }
+  .proc .nome { flex: 1; min-width: 0; font-size: clamp(13.5px, 4vw, 16px); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .proc .mem { flex: none; font-size: 13px; color: var(--dim); }
+  .proc .cpu-uso { flex: none; width: 48px; text-align: right; font-size: 12px; color: var(--faint); }
 
   /* ---- rodapé ---- */
-  .rodape { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--faint); font-size: 10.5px; border-top: 1px solid var(--line); padding-top: 5px; }
+  .rodape { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--faint); font-size: 11px; border-top: 1px solid var(--line); padding-top: 5px; }
   .rodape .dir { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .btn-tela {
+    appearance: none; cursor: pointer; font: inherit; font-size: 10px; font-weight: 600;
+    color: var(--text); background: #1a161d; border: 1px solid #2a232f; border-radius: 999px;
+    padding: 2px 8px; margin-right: 2px; letter-spacing: .01em; line-height: 1.3;
+  }
+  .btn-tela:active { background: #2a232f; }
 
   /* ================================================================ dobrável aberto
      A partir de 640 px de largura (Fold aberto, retrato ou paisagem) vira grade
@@ -269,30 +277,36 @@
   @media (max-width: 639px) {
     .processos-lista .proc:nth-child(n+5) { display: none; }
   }
-  @media (max-width: 639px) and (max-height: 940px) {
+  @media (max-width: 639px) and (max-height: 1000px) {
     .processos-lista .proc:nth-child(n+4) { display: none; }
   }
   /* Telas medianas de capa (ex.: 390x844): compacta o suficiente para os
      processos aparecerem e nada ficar clipado. */
-  @media (max-width: 639px) and (max-height: 930px) {
-    .painel { gap: 7px 14px; padding-top: max(38px, env(safe-area-inset-top)); }
-    .card { padding-top: 5px; }
-    .rotulo { margin-bottom: 3px; }
-    .relogio #hora { font-size: clamp(44px, 14.5vw, 66px); }
-    .bateria .barra { margin-top: 5px; }
-    .nucleos { margin-top: 5px; gap: 5px 7px; }
+  @media (max-width: 639px) and (max-height: 1000px) {
+    .painel { gap: 5px 10px; padding-top: max(38px, env(safe-area-inset-top)); }
+    .card { padding-top: 4px; }
+    .rotulo { margin-bottom: 2px; }
+    .relogio #hora { font-size: clamp(46px, 15.5vw, 70px); }
+    .bat-grande { font-size: clamp(44px, 13.8vw, 66px); }
+    .bateria .barra { margin-top: 4px; }
+    .nucleos { margin-top: 3px; gap: 4px 7px; }
     .nucleo { padding: 4px 6px 5px; }
-    .tempo .v { font-size: clamp(19px, 5.4vw, 24px); }
-    .projeto { padding: 2px 0; }
-    .projeto .nome { font-size: clamp(14px, 3.9vw, 17px); }
-    .base-linha { margin-top: 3px; padding-top: 4px; }
-    .sis .v { font-size: clamp(18px, 5vw, 22px); }
+    .nucleo .u { font-size: clamp(17px, 5vw, 22px); }
+    .tempo .v { font-size: clamp(20px, 5.8vw, 27px); }
+    .projeto { padding: 1px 0; }
+    .projeto .nome { font-size: clamp(15px, 4.4vw, 19px); }
+    .projeto .dominio { font-size: 11px; }
+    .projeto .ms { font-size: clamp(12.5px, 3.5vw, 15px); }
+    .base-linha { margin-top: 2px; padding-top: 3px; }
+    .sis .v { font-size: clamp(19px, 5.4vw, 24px); }
+    .proc { padding: 1px 0; }
+    .rodape { padding-top: 3px; }
   }
 
   /* Telas muito baixas (navegador com barra): garante que nada corte. */
-  @media (max-height: 780px) and (max-width: 639px) {
+  @media (max-height: 800px) and (max-width: 639px) {
     .processos-lista .proc:nth-child(n+3) { display: none; }
-    .painel { gap: 7px 14px; padding-top: max(38px, env(safe-area-inset-top)); }
+    .painel { gap: 5px 10px; padding-top: max(38px, env(safe-area-inset-top)); }
     .card { padding-top: 5px; }
     .rotulo { margin-bottom: 3px; }
     .relogio #hora { font-size: clamp(42px, 14vw, 58px); }
@@ -367,7 +381,10 @@
 
   <footer class="rodape">
     <span id="atualizado">conectando…</span>
-    <span class="dir"><i class="ponto" id="pontoTela"></i><span id="telaEstado">tela</span></span>
+    <span class="dir">
+      <button type="button" id="telaCheia" class="btn-tela">⛶ Tela cheia</button>
+      <i class="ponto" id="pontoTela"></i><span id="telaEstado">tela</span>
+    </span>
   </footer>
 </main>
 
@@ -633,12 +650,29 @@
       return lock;
     }).catch(function (erro) { pontoTela(); throw erro; });
   }
+  function emTelaCheia() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
   function pedirTelaCheia() {
     var raiz = document.documentElement;
-    if (raiz.requestFullscreen && !document.fullscreenElement) {
-      raiz.requestFullscreen().catch(function () {});
-    }
+    if (emTelaCheia()) return;
+    var fn = raiz.requestFullscreen || raiz.webkitRequestFullscreen;
+    if (!fn) return;
+    try {
+      var p = fn.call(raiz);
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) { /* sem gesto ou sem suporte */ }
   }
+  function atualizarBotaoTelaCheia() {
+    $("telaCheia").style.display = emTelaCheia() ? "none" : "inline-flex";
+  }
+  document.addEventListener("fullscreenchange", atualizarBotaoTelaCheia);
+  document.addEventListener("webkitfullscreenchange", atualizarBotaoTelaCheia);
+  atualizarBotaoTelaCheia();
+  $("telaCheia").addEventListener("click", function (ev) {
+    ev.stopPropagation();
+    pedirTelaCheia();
+  });
   function acordar() {
     try { localStorage.setItem(CHAVE_ACORDADO, "1"); } catch (e) {}
     $("inicio").classList.add("some");
@@ -663,10 +697,14 @@
   if (jaAcordado) {
     $("inicio").classList.add("some");
     pedirTela().catch(function () { $("inicio").classList.remove("some"); });
-    document.addEventListener("pointerdown", function () {
-      if ($("inicio").classList.contains("some")) pedirTelaCheia();
-    });
   }
+
+  // Tocar em qualquer lugar do painel entra em tela cheia (o Chrome só permite
+  // requestFullscreen a partir de um gesto — por isso o evento é "click", não
+  // "pointerdown", que o Android não considera gesto para a Fullscreen API).
+  document.addEventListener("click", function () {
+    if (!emTelaCheia() && $("inicio").classList.contains("some")) pedirTelaCheia();
+  });
 
   var timerCursor;
   function mexeu() {

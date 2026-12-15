@@ -748,6 +748,80 @@ def escrever(dados: dict) -> None:
     os.replace(temporario, TELA_DIR / "stats.json")
 
 
+# ------------------------------------------------------------------ atalho em tela cheia
+# Manifest + ícones: "Adicionar à tela inicial" no Chrome cria um atalho que abre
+# o painel em display "fullscreen" — sem barra de endereço nenhuma.
+MANIFEST = {
+    "name": "Fold · Painel",
+    "short_name": "Painel",
+    "description": "Stats do VPS no Fold",
+    "start_url": "/__vps/tela/",
+    "scope": "/__vps/tela/",
+    "display": "fullscreen",
+    "orientation": "portrait",
+    "background_color": "#000000",
+    "theme_color": "#000000",
+    "icons": [
+        {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+        {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+    ],
+}
+
+
+def _png_icone(tamanho: int) -> bytes:
+    """Ícone simples (relógio âmbar sobre preto) gerado sem dependências."""
+    import struct
+    import zlib
+
+    meio = (tamanho - 1) / 2.0
+    raio = tamanho * 0.33
+    larg = max(2.0, tamanho * 0.05)
+    linhas = []
+    for y in range(tamanho):
+        linha = bytearray([0])  # filtro PNG 0
+        dy = y - meio
+        for x in range(tamanho):
+            dx = x - meio
+            d = (dx * dx + dy * dy) ** 0.5
+            amber = abs(d - raio) <= larg * 0.5
+            if not amber and abs(dx) <= larg * 0.45 and -raio * 0.62 <= dy <= 0:
+                amber = True
+            if not amber and 0 <= dx <= raio * 0.45 and abs(dy) <= larg * 0.45:
+                amber = True
+            linha += b"\xff\xb4\x54\xff" if amber else b"\x00\x00\x00\xff"
+        linhas.append(bytes(linha))
+    bruto = b"".join(linhas)
+
+    def bloco(tag: bytes, dados: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(dados))
+            + tag
+            + dados
+            + struct.pack(">I", zlib.crc32(tag + dados) & 0xFFFFFFFF)
+        )
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + bloco(b"IHDR", struct.pack(">IIBBBBB", tamanho, tamanho, 8, 6, 0, 0, 0))
+        + bloco(b"IDAT", zlib.compress(bruto, 9))
+        + bloco(b"IEND", b"")
+    )
+
+
+def garantir_pwa() -> None:
+    try:
+        TELA_DIR.mkdir(parents=True, exist_ok=True)
+        (TELA_DIR / "manifest.webmanifest").write_text(
+            json.dumps(MANIFEST, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        for tamanho in (192, 512):
+            alvo = TELA_DIR / f"icon-{tamanho}.png"
+            if not alvo.exists() or alvo.stat().st_size < 100:
+                alvo.write_bytes(_png_icone(tamanho))
+    except OSError:
+        pass
+
+
 def principal() -> int:
     uma_vez = "--once" in sys.argv
     parar = False
@@ -758,6 +832,7 @@ def principal() -> int:
 
     signal.signal(signal.SIGTERM, ao_sinal)
     signal.signal(signal.SIGINT, ao_sinal)
+    garantir_pwa()
 
     while not parar:
         inicio = time.monotonic()

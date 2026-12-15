@@ -4,6 +4,22 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) ·
 versionamento semântico. Cada tag `vX.Y.Z` corresponde a um estado que rodou no
 aparelho.
 
+## [1.6.0] — 2026-12-15
+
+### Adicionado
+
+- **Tela cheia no painel OLED**: botão "Tela cheia" no rodapé e toque em
+  qualquer lugar do painel entram em fullscreen (o listener certo é `click`;
+  `pointerdown` não conta como gesto para a Fullscreen API no Chrome Android).
+- **Atalho em tela cheia (PWA)**: manifest + ícones 192/512 gerados pelo
+  coletor (`~/vps/tela/`) com `display: fullscreen` — "Adicionar à tela
+  inicial" no Chrome abre o painel sem barra de endereço. Caddy serve
+  `/__vps/tela/*` com `application/manifest+json` no manifest.
+- Layout da tela de capa passou a usar as bordas laterais (margem de 8 px em
+  vez de 16 px) e tipografia maior (relógio, bateria, núcleos, temperaturas,
+  projetos, sistema e processos), mantendo ajuste sem rolagem nem corte de
+  360×780 a 412×968 e no dobrável aberto (673×841 e 841×673).
+
 ## [1.5.0] — 2026-12-15
 
 ### Adicionado
