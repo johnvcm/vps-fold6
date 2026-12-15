@@ -4,6 +4,24 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) ·
 versionamento semântico. Cada tag `vX.Y.Z` corresponde a um estado que rodou no
 aparelho.
 
+## [1.4.0] — 2026-12-15
+
+### Adicionado
+
+- **Painel OLED (`vpsctl tela`)**: deixa o Fold mostrando os stats do servidor em
+  preto puro — relógio, bateria (carga, temperatura, tomada), CPU com frequência
+  dos 4 clusters, temperaturas (CPU/GPU/memória/bateria), memória,
+  armazenamento, serviços com latência, backup e processos por memória.
+  - Coletor `bin/vps-tela.py` (Python stdlib) grava `~/vps/tela/stats.json` a
+    cada 2 s; página `bin/vps-tela.html` lê via `/__vps/stats.json`.
+  - Rotas no Caddy (`/__vps/tela/` e `/__vps/stats.json`) dentro do `:8080`
+    local (local não sai para a internet).
+  - Tela cheia + *wake lock* ao tocar em "Acender" (tela não apaga).
+  - Layout responsivo: cabe exato no Fold aberto (673×841 e 841×673) e vira 2
+    colunas no ecrã de capa.
+  - `vpsctl tela [abrir|parar|status]`; o watchdog reergue o coletor e ele
+    volta após reboot quando ativado uma vez.
+
 ## [1.3.0] — 2026-12-14
 
 ### Adicionado

@@ -82,6 +82,12 @@ tick() {
     fi
   fi
 
+  # Painel OLED: depois de ativado com 'vpsctl tela', volta a subir com o
+  # servidor (inclusive após reboot).
+  if [ -f "$STATE_DIR/tela.ativo" ]; then
+    ensure tela tela_start
+  fi
+
   local app
   for app in $(list_apps); do
     [ "$(get_meta "$app" ENABLED 2>/dev/null)" = "1" ] || continue

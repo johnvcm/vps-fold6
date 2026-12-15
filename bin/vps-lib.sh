@@ -15,6 +15,7 @@ STATE_DIR="$VPS_HOME/state"
 EDGE_DIR="$VPS_HOME/edge"
 ETC_DIR="$VPS_HOME/etc"
 BACKUP_DIR="$VPS_HOME/backups"
+TELA_DIR="$VPS_HOME/tela"
 
 PD_PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 ROOTFS_BASE="$PD_PREFIX/var/lib/proot-distro/containers"
@@ -576,6 +577,22 @@ gen_caddyfile() {
 		respond "ok" 200
 	}
 
+	# painel OLED local (vpsctl tela): página e stats.json gerados pelo coletor.
+	# Só existe no :8080/:8443 (localhost, LAN e tailnet) — não é rota de domínio.
+	@tela path /__vps/tela /__vps/tela/
+	handle @tela {
+		root * $TELA_DIR
+		rewrite * /index.html
+		file_server
+	}
+	@tela_stats path /__vps/stats.json
+	handle @tela_stats {
+		root * $TELA_DIR
+		rewrite * /stats.json
+		header Cache-Control "no-store"
+		file_server
+	}
+
 	# desafio do Let's Encrypt (acme.sh --webroot)
 	handle /.well-known/acme-challenge/* {
 		root * $acme_dir
@@ -732,6 +749,33 @@ reload_caddy() {
     start_caddy || true
   fi
   return 0
+}
+
+# ------------------------------------------------------------------ painel OLED (tela)
+# O coletor (vps-tela.py) escreve stats.json a cada 2 s; o Caddy serve a página
+# em /__vps/tela/ e o JSON em /__vps/stats.json, só no endereço local da borda.
+tela_url() {
+  local porta="${EDGE_HTTP_PORT:-8080}"
+  printf 'http://127.0.0.1:%s/__vps/tela/' "$porta"
+}
+
+tela_start() {
+  ensure_dirs
+  mkdir -p "$TELA_DIR"
+  [ -f "$VPS_HOME/bin/vps-tela.html" ] && cp "$VPS_HOME/bin/vps-tela.html" "$TELA_DIR/index.html"
+  pid_alive "$STATE_DIR/tela.pid" && return 0
+  command -v python3 >/dev/null 2>&1 || { warn "python3 ausente (pkg install python)"; return 1; }
+  setsid nohup python3 "$VPS_HOME/bin/vps-tela.py" >> "$LOG_DIR/tela.log" 2>&1 </dev/null &
+  echo $! > "$STATE_DIR/tela.pid"
+  sleep 1
+  if ! pid_alive "$STATE_DIR/tela.pid"; then
+    warn "coletor do painel não subiu — veja $LOG_DIR/tela.log"
+    return 1
+  fi
+}
+
+tela_stop() {
+  stop_pidfile "$STATE_DIR/tela.pid"
 }
 
 start_tunnel() {
