@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<title>Fold · Painel</title>
+<style>
+  :root {
+    --text: #f3ede8;
+    --dim: #938994;
+    --faint: #5f5664;
+    --line: #1c181e;
+    --track: #141116;
+    --amber: #ffb454;
+    --mint: #63d9a8;
+    --rose: #ff6f8f;
+    --lilac: #b28cff;
+    --sky: #74bcff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: #000; color: var(--text); }
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+  body.idle { cursor: none; }
+
+  /* ---- abertura (um toque para fullscreen + manter tela ligada) ---- */
+  .inicio {
+    position: fixed; inset: 0; z-index: 10; display: grid; place-items: center;
+    background: #000; padding: 32px; text-align: center; transition: opacity .35s ease;
+  }
+  .inicio.some { opacity: 0; pointer-events: none; }
+  .inicio h1 { font-size: clamp(30px, 7vw, 56px); margin: 10px 0 8px; letter-spacing: -0.03em; font-weight: 650; }
+  .inicio p { margin: 0 auto 28px; color: var(--dim); max-width: 22rem; line-height: 1.5; }
+  .inicio .olho { color: var(--amber); font-size: 12px; letter-spacing: .18em; text-transform: uppercase; letter-spacing: .2em; }
+  .inicio button {
+    appearance: none; border: 0; cursor: pointer; color: #1a0f02; background: var(--amber);
+    font: inherit; font-weight: 700; font-size: 17px; padding: 16px 34px; border-radius: 999px;
+    box-shadow: 0 0 60px rgba(255, 180, 84, 0.28);
+  }
+  .inicio small { display: block; margin-top: 18px; color: var(--faint); font-size: 12.5px; }
+
+  /* ---- painel ---- */
+  .painel {
+    padding: max(22px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
+             max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+    display: flex; flex-direction: column; gap: 24px; max-width: 1180px; margin: 0 auto;
+  }
+  .topo { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 24px; }
+  .relogio { display: flex; align-items: baseline; gap: 6px; line-height: .9; }
+  .relogio #hora { font-size: clamp(64px, 16vw, 132px); font-weight: 650; letter-spacing: -0.045em; }
+  .relogio #seg { font-size: clamp(20px, 4vw, 34px); color: var(--faint); font-weight: 500; }
+  .lado { text-align: right; padding-bottom: 6px; }
+  .lado .dia { font-size: clamp(15px, 2.4vw, 20px); font-weight: 550; }
+  .lado .data { color: var(--dim); font-size: clamp(13px, 1.8vw, 15px); margin-top: 2px; }
+  .lado .mais { color: var(--faint); font-size: clamp(11.5px, 1.5vw, 13px); margin-top: 8px; letter-spacing: .01em; }
+
+  .grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 18px; }
+  .bateria, .cpu, .servicos, .processos, .temperaturas, .backup { grid-column: 1 / -1; }
+
+  .card { border-top: 1px solid var(--line); padding-top: 12px; min-width: 0; }
+  .rotulo { font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--faint); font-weight: 600; margin: 0 0 10px; }
+  .grande { font-size: clamp(44px, 9vw, 76px); font-weight: 650; letter-spacing: -0.04em; line-height: .95; }
+  .grande span { font-size: .42em; font-weight: 550; color: var(--dim); margin-left: 2px; letter-spacing: 0; }
+  .sub { color: var(--dim); font-size: 13px; margin: 8px 0 0; line-height: 1.45; }
+  .sub b { color: var(--text); font-weight: 550; }
+  .linha { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+
+  .ok { color: var(--mint); }
+  .warn { color: var(--amber); }
+  .bad { color: var(--rose); }
+  .lilac { color: var(--lilac); }
+  .sky { color: var(--sky); }
+
+  .barra { height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; margin-top: 16px; }
+  .barra > i { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--amber); transition: width .6s cubic-bezier(.2,.7,.2,1); }
+  .barra.fina { margin-top: 7px; height: 3px; }
+
+  .status-linha { display: inline-flex; align-items: center; gap: 8px; color: var(--dim); font-size: 14px; margin-top: 10px; }
+  .ponto { width: 8px; height: 8px; border-radius: 999px; background: var(--faint); display: inline-block; flex: none; }
+  .ponto.ok { background: var(--mint); box-shadow: 0 0 10px rgba(99, 217, 168, .55); }
+  .ponto.warn { background: var(--amber); box-shadow: 0 0 10px rgba(255, 180, 84, .5); }
+  .ponto.bad { background: var(--rose); box-shadow: 0 0 10px rgba(255, 111, 143, .55); }
+  .pulsar { animation: pulsar 1.8s ease-in-out infinite; }
+  @keyframes pulsar { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
+
+  .cpu-cabeca { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .clusters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 22px; margin-top: 16px; }
+  .cluster { display: flex; flex-direction: column; gap: 3px; }
+  .cluster .linha span:first-child { color: var(--faint); font-size: 11px; letter-spacing: .04em; }
+  .cluster .linha span:last-child { color: var(--dim); font-size: 12px; }
+  .cluster .barra { margin-top: 4px; }
+  .cluster .barra > i { background: var(--lilac); }
+
+  .tempos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+  .tempo { display: flex; flex-direction: column; gap: 2px; }
+  .tempo .n { font-size: 12px; color: var(--faint); }
+  .tempo .v { font-size: clamp(20px, 4vw, 26px); font-weight: 600; }
+
+  .servicos-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0 28px; }
+  .servico { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #0f0d11; min-width: 0; }
+  .servico .nome { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14.5px; }
+  .servico .estado.meta { color: var(--faint); }
+  .servico .estado { color: var(--dim); font-size: 12px; flex: none; text-align: right; white-space: nowrap; }
+  .grupo-titulo { grid-column: 1 / -1; font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--faint); margin-top: 8px; }
+  .grupo-titulo:first-child { margin-top: 0; }
+
+  .proc { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #0f0d11; }
+  .proc .nome { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+  .proc .mem { color: var(--dim); font-size: 13px; width: 68px; text-align: right; }
+  .proc .cpu-uso { color: var(--faint); font-size: 12.5px; width: 52px; text-align: right; }
+
+  .rodape { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--faint); font-size: 11.5px; padding-top: 6px; border-top: 1px solid var(--line); }
+  .rodape .dir { display: inline-flex; align-items: center; gap: 7px; }
+  .vazio { color: var(--faint); font-size: 13px; }
+  @media (max-width: 639px) {
+    .painel { gap: 16px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+    .grade { gap: 16px 14px; }
+    .card { padding-top: 9px; }
+    .rotulo { margin-bottom: 7px; }
+    .relogio #hora { font-size: clamp(52px, 15vw, 84px); }
+    .relogio #seg { font-size: clamp(18px, 4vw, 28px); }
+    .grande { font-size: clamp(38px, 11vw, 60px); }
+    .tempos { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .tempo .v { font-size: clamp(17px, 4.6vw, 24px); }
+    .tempo .n { font-size: 10.5px; }
+    .servico { padding: 5px 0; }
+    .servico .nome { font-size: 13.5px; }
+    .proc { padding: 4px 0; }
+    .processos .proc:nth-child(n+4) { display: none; }
+    .barra { margin-top: 10px; }
+  }
+
+  @media (min-width: 640px) {
+    .grade { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 22px; }
+    .servicos-lista { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; }
+    .servico { padding: 4px 0; }
+    .bateria, .cpu, .servicos, .processos { grid-column: span 2; }
+    .temperaturas, .backup { grid-column: span 1; }
+    .painel { gap: 16px; padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+    .relogio #hora { font-size: clamp(56px, 12vw, 108px); }
+    .relogio #seg { font-size: clamp(18px, 3vw, 30px); }
+    .card { padding-top: 10px; }
+    .rotulo { margin-bottom: 8px; }
+    .grande { font-size: clamp(38px, 6.4vw, 64px); }
+    .barra { margin-top: 12px; }
+    .servico { padding: 5px 0; }
+    .servico .nome { font-size: 13.5px; }
+    .proc { padding: 5px 0; }
+  }
+
+  @media (min-width: 640px) and (max-height: 760px) {
+    .painel { gap: 10px; padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+    .grade { gap: 12px 22px; }
+    .relogio #hora { font-size: 48px; }
+    .relogio #seg { font-size: 18px; }
+    .lado .mais { margin-top: 4px; }
+    .card { padding-top: 7px; }
+    .rotulo { margin-bottom: 1px; }
+    .grande { font-size: 40px; }
+    .barra { margin-top: 8px; }
+    .clusters { margin-top: 8px; gap: 4px 22px; }
+    .processos .proc:nth-child(n+4) { display: none; }
+    .rodape { padding-top: 4px; }
+  }
+
+  @media (min-width: 900px) {
+    .grade { gap: 28px 26px; }
+    .painel { gap: 24px; }
+  }
+
+</style>
+</head>
+<body>
+
+<div class="inicio" id="inicio">
+  <div>
+    <div class="olho">Painel do Fold</div>
+    <h1>Stats do servidor</h1>
+    <p>Um toque para tela cheia e manter a tela acesa enquanto o painel estiver aberto.</p>
+    <button id="acender" type="button">Acender</button>
+    <small>Para sair, use o gesto de voltar do Android.</small>
+  </div>
+</div>
+
+<main class="painel">
+  <header class="topo">
+    <div class="relogio"><span id="hora">--:--</span><span id="seg">--</span></div>
+    <div class="lado">
+      <div class="dia" id="diaSemana">&nbsp;</div>
+      <div class="data" id="dataExt">&nbsp;</div>
+      <div class="mais" id="mais">&nbsp;</div>
+    </div>
+  </header>
+
+  <section class="grade">
+    <article class="card bateria">
+      <p class="rotulo">Bateria</p>
+      <div class="grande" id="batPct">—<span>%</span></div>
+      <div class="status-linha"><i class="ponto" id="batPonto"></i><span id="batStatus">—</span></div>
+      <div class="barra"><i id="batBarra"></i></div>
+      <p class="sub" id="batSub">&nbsp;</p>
+    </article>
+
+    <article class="card cpu">
+      <p class="rotulo">Processador</p>
+      <div class="cpu-cabeca">
+        <div class="grande" id="cpuUso">—<span>%</span></div>
+        <p class="sub" id="cpuSub" style="margin:0;text-align:right">&nbsp;</p>
+      </div>
+      <div class="clusters" id="clusters"></div>
+    </article>
+
+    <article class="card temperaturas">
+      <p class="rotulo">Temperaturas</p>
+      <div class="tempos" id="tempos"></div>
+    </article>
+
+    <article class="card memoria">
+      <p class="rotulo">Memória</p>
+      <div class="grande" id="memPct" style="font-size:clamp(30px,6vw,44px)">—<span>%</span></div>
+      <div class="barra"><i id="memBarra" style="background:var(--sky)"></i></div>
+      <p class="sub" id="memSub">&nbsp;</p>
+    </article>
+
+    <article class="card disco">
+      <p class="rotulo">Armazenamento</p>
+      <div class="grande" id="discoPct" style="font-size:clamp(30px,6vw,44px)">—<span>%</span></div>
+      <div class="barra"><i id="discoBarra" style="background:var(--mint)"></i></div>
+      <p class="sub" id="discoSub">&nbsp;</p>
+    </article>
+
+    <article class="card backup">
+      <p class="rotulo">Backup</p>
+      <div class="grande" id="backupIdade" style="font-size:clamp(30px,6vw,44px)">—</div>
+      <div class="status-linha"><i class="ponto" id="backupPonto"></i><span id="backupStatus">—</span></div>
+      <p class="sub" id="backupSub">&nbsp;</p>
+    </article>
+
+    <article class="card servicos">
+      <p class="rotulo">Serviços</p>
+      <div class="servicos-lista" id="servicos"></div>
+    </article>
+
+    <article class="card processos">
+      <p class="rotulo">Processos · memória</p>
+      <div id="processos"></div>
+    </article>
+  </section>
+
+  <footer class="rodape">
+    <span id="atualizado">conectando…</span>
+    <span class="dir"><i class="ponto" id="pontoTela"></i><span id="telaEstado">tela</span></span>
+  </footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var DIAS = ["domingo","segunda-feira","terça-feira","quarta-feira","quinta-feira","sexta-feira","sábado"];
+  var MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+  var SAUDE = { GOOD: "boa", OVERHEAT: "superaquecendo", DEAD: "ruim", OVER_VOLTAGE: "sobretensão", COLD: "fria", UNKNOWN_GOOD: "—" };
+  var ultimoDados = null;
+  var ultimoRecebido = 0;
+  var wakeLock = null;
+
+  function num(v, casas) {
+    if (v === null || v === undefined || isNaN(v)) return "—";
+    return Number(v).toLocaleString("pt-BR", { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 });
+  }
+  function limpar(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+  function el(tag, classe, texto) {
+    var n = document.createElement(tag);
+    if (classe) n.className = classe;
+    if (texto !== undefined) n.textContent = texto;
+    return n;
+  }
+  function classePor(v, bom, medio) {
+    if (v === null || v === undefined) return "";
+    if (v >= medio) return "bad";
+    if (v >= bom) return "warn";
+    return "ok";
+  }
+
+  // ---------------------------------------------------------------- relógio local
+  function relogio() {
+    var d = new Date();
+    $("hora").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    $("seg").textContent = String(d.getSeconds()).padStart(2, "0");
+    $("diaSemana").textContent = DIAS[d.getDay()];
+    $("dataExt").textContent = d.getDate() + " de " + MESES[d.getMonth()] + " de " + d.getFullYear();
+  }
+  setInterval(relogio, 1000);
+  relogio();
+
+  // ---------------------------------------------------------------- pintar
+  function pintar(d) {
+    ultimoDados = d;
+    ultimoRecebido = Date.now();
+
+    // sistema
+    var s = d.sistema || {};
+    var mais = [];
+    if (s.uptime) mais.push("no ar há " + s.uptime);
+    if (s.load && s.load.length) mais.push("carga " + num(s.load[0], 1) + " · " + num(s.load[1], 1) + " · " + num(s.load[2], 1));
+    $("mais").textContent = mais.join("  ·  ") || "\u00a0";
+
+    // bateria
+    var b = d.bateria;
+    if (b) {
+      $("batPct").innerHTML = num(b.percentual) + "<span>%</span>";
+      $("batBarra").style.width = Math.max(0, Math.min(100, b.percentual)) + "%";
+      var ponto = $("batPonto");
+      ponto.className = "ponto " + (b.carregando && b.status !== "FULL" ? "warn pulsar" : b.percentual <= 15 ? "bad" : "ok");
+      var st = b.statusTexto || "—";
+      if (b.pluggedTexto && b.plugged !== "UNPLUGGED") st += " · " + b.pluggedTexto;
+      $("batStatus").textContent = st;
+      var sub = [];
+      if (b.temperatura !== null && b.temperatura !== undefined) sub.push(num(b.temperatura, 1) + " °C");
+      if (b.voltagem) sub.push(num(b.voltagem, 2) + " V");
+      if (b.saude && SAUDE[b.saude]) sub.push("saúde " + SAUDE[b.saude]);
+      $("batSub").textContent = sub.join("  ·  ");
+    } else {
+      $("batPct").innerHTML = "—";
+      $("batStatus").textContent = "sem leitura (termux-api?)";
+      $("batSub").textContent = "";
+    }
+
+    // cpu
+    var cpu = d.cpu || {};
+    var uso = cpu.uso;
+    $("cpuUso").innerHTML = (uso === null || uso === undefined ? "—" : num(uso, 0)) + "<span>%</span>";
+    $("cpuUso").className = "grande " + classePor(uso, 55, 80);
+    $("cpuSub").textContent = (s.nucleos ? s.nucleos + " núcleos" : "") + (s.load && s.load.length ? "  ·  carga " + num(s.load[0], 1) : "");
+    var cl = $("clusters");
+    limpar(cl);
+    (cpu.frequencias || []).forEach(function (f) {
+      var box = el("div", "cluster");
+      var linha = el("div", "linha");
+      linha.appendChild(el("span", "", "cluster " + f.cpu));
+      linha.appendChild(el("span", "", num(f.mhz) + " MHz"));
+      box.appendChild(linha);
+      var barra = el("div", "barra");
+      var fill = el("i");
+      var pct = f.maxMhz ? Math.max(2, Math.min(100, (f.mhz / f.maxMhz) * 100)) : 50;
+      fill.style.width = pct + "%";
+      barra.appendChild(fill);
+      box.appendChild(barra);
+      cl.appendChild(box);
+    });
+
+    // temperaturas
+    var tp = $("tempos");
+    limpar(tp);
+    (d.temperaturas || []).forEach(function (t) {
+      var box = el("div", "tempo");
+      box.appendChild(el("span", "n", t.nome));
+      var cor = t.celsius >= 60 ? "bad" : t.celsius >= 50 ? "warn" : "";
+      box.appendChild(el("span", "v " + cor, num(t.celsius, 1) + "°"));
+      tp.appendChild(box);
+    });
+    if (!tp.firstChild) tp.appendChild(el("p", "vazio", "sem zonas térmicas"));
+
+    // memória
+    var m = d.memoria || {};
+    $("memPct").innerHTML = num(m.percentual, 0) + "<span>%</span>";
+    $("memBarra").style.width = Math.max(0, Math.min(100, m.percentual || 0)) + "%";
+    $("memSub").innerHTML = "<b>" + num((m.usadoMb || 0) / 1024, 1) + " GB</b> em uso de " + num((m.totalMb || 0) / 1024, 1) + " GB";
+
+    // armazenamento
+    var a = d.armazenamento || {};
+    $("discoPct").innerHTML = num(a.percentual, 0) + "<span>%</span>";
+    $("discoBarra").style.width = Math.max(0, Math.min(100, a.percentual || 0)) + "%";
+    $("discoSub").innerHTML = "<b>" + num(a.livreGb) + " GB</b> livres · " + num(a.usadoGb, 1) + " GB usados";
+
+    // backup
+    var bk = d.backup || {};
+    if (bk.idadeHoras === null || bk.idadeHoras === undefined) {
+      $("backupIdade").textContent = "nunca";
+      $("backupPonto").className = "ponto bad";
+      $("backupStatus").textContent = "sem backup registrado";
+    } else {
+      var h = bk.idadeHoras;
+      $("backupIdade").textContent = h < 1 ? "agora" : "há " + h + " h";
+      $("backupIdade").className = "grande " + (bk.ok ? "" : "bad");
+      $("backupPonto").className = "ponto " + (bk.ok ? "ok" : "bad");
+      $("backupStatus").textContent = bk.ok ? "em dia" : "atrasado (> 48 h)";
+    }
+    var destinos = [];
+    if (bk.remotoEm) destinos.push("local e Drive");
+    else if (bk.localEm) destinos.push("só local");
+    $("backupSub").textContent = (bk.ultimoDia ? "último dia " + bk.ultimoDia : "") + (destinos.length ? "  ·  " + destinos[0] : "");
+
+    // serviços
+    var sv = $("servicos");
+    limpar(sv);
+    var grupos = { base: "Borda e bases", app: "Projetos" };
+    ["base", "app"].forEach(function (g) {
+      var itens = (d.servicos || []).filter(function (x) { return x.grupo === g; });
+      if (!itens.length) return;
+      sv.appendChild(el("div", "grupo-titulo", grupos[g]));
+      itens.forEach(function (x) {
+        var row = el("div", "servico");
+        var estado = x.estado;
+        var cls = estado === "up" ? "ok" : estado === "sem-resposta" ? "warn" : estado === "down" ? "bad" : "";
+        var detalhe = x.nome + (x.porta ? " · porta " + x.porta : "") + " · " + (estado === "up" ? "no ar" : estado === "down" ? "fora do ar" : estado === "estatico" ? "estático" : estado === "sem-resposta" ? "sem resposta" : estado);
+        row.title = detalhe;
+        row.appendChild(el("i", "ponto " + cls));
+        row.appendChild(el("span", "nome", x.nome));
+        // À direita só o que agrega: latência quando no ar, ou o aviso quando não está.
+        var txt, cor;
+        if (estado === "up") {
+          txt = x.respostaMs !== null && x.respostaMs !== undefined ? num(x.respostaMs, 0) + " ms" : "ok";
+          cor = "meta";
+        } else if (estado === "static" || estado === "estatico") {
+          txt = "estático"; cor = "vazio";
+        } else if (estado === "sem-resposta") {
+          txt = "sem resp."; cor = "warn";
+        } else {
+          txt = "fora"; cor = "bad";
+        }
+        row.appendChild(el("span", "estado " + cor, txt));
+        sv.appendChild(row);
+      });
+    });
+
+    // processos
+    var pr = $("processos");
+    limpar(pr);
+    (d.processos || []).forEach(function (p) {
+      var row = el("div", "proc");
+      row.appendChild(el("span", "nome", p.nome));
+      row.appendChild(el("span", "mem", num(p.memMb, 0) + " MB"));
+      row.appendChild(el("span", "cpu-uso", num(p.cpu, 1) + "%"));
+      pr.appendChild(row);
+    });
+    if (!pr.firstChild) pr.appendChild(el("p", "vazio", "—"));
+  }
+
+  // ---------------------------------------------------------------- dados
+  function atualizarIdade() {
+    var rod = $("atualizado");
+    if (!ultimoRecebido) { rod.textContent = "conectando…"; return; }
+    var s = Math.max(0, Math.round((Date.now() - ultimoRecebido) / 1000));
+    rod.textContent = s <= 1 ? "atualizado agora" : s > 15 ? "sem sinal há " + s + " s" : "atualizado há " + s + " s";
+    rod.className = s > 15 ? "bad" : "";
+  }
+  setInterval(atualizarIdade, 1000);
+
+  function buscar() {
+    fetch("/__vps/stats.json?t=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("http"); return r.json(); })
+      .then(pintar)
+      .catch(function () { /* mantém o último quadro; o rodapé denuncia o atraso */ })
+      .then(function () { setTimeout(buscar, 2000); });
+  }
+  buscar();
+
+  // ---------------------------------------------------------------- tela ligada
+  function pontoTela() {
+    var ativo = Boolean(wakeLock);
+    $("pontoTela").className = "ponto " + (ativo ? "ok" : "warn");
+    $("telaEstado").textContent = ativo ? "tela acesa" : "tela normal";
+  }
+  function pedirTela() {
+    if (!("wakeLock" in navigator)) { pontoTela(); return; }
+    navigator.wakeLock.request("screen").then(function (lock) {
+      wakeLock = lock;
+      pontoTela();
+      lock.addEventListener("release", function () { wakeLock = null; pontoTela(); });
+    }).catch(function () { pontoTela(); });
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && !$("inicio").classList.contains("some")) return;
+    if (!document.hidden && !wakeLock && $("inicio").classList.contains("some")) pedirTela();
+  });
+
+  $("acender").addEventListener("click", function () {
+    $("inicio").classList.add("some");
+    var raiz = document.documentElement;
+    if (raiz.requestFullscreen) raiz.requestFullscreen().catch(function () {});
+    pedirTela();
+  });
+  pontoTela();
+
+  // cursor some quando ninguém mexe (útil em tela touch com mouse)
+  var timerCursor;
+  function mexeu() {
+    document.body.classList.remove("idle");
+    clearTimeout(timerCursor);
+    timerCursor = setTimeout(function () { document.body.classList.add("idle"); }, 3000);
+  }
+  document.addEventListener("mousemove", mexeu);
+  document.addEventListener("touchstart", mexeu, { passive: true });
+  mexeu();
+})();
+</script>
+</body>
+</html>

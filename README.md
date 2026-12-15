@@ -341,6 +341,35 @@ vpsctl edge                   # status da borda
 vpsctl doctor                 # diagnóstico
 ```
 
+### Painel OLED na tela do Fold
+
+Na tela interna (OLED) dá para deixar o Fold mostrando o estado do servidor:
+relógio, bateria (carga, temperatura, tomada), uso de CPU com as frequências
+dos 4 clusters, temperaturas (CPU/GPU/memória/bateria), memória,
+armazenamento, serviços (borda, projetos, latência), backup e os processos que
+mais usam memória.
+
+```bash
+vpsctl tela            # liga o coletor e abre o painel no navegador do Fold
+vpsctl tela status     # coletor no ar? URL e hora da última leitura
+vpsctl tela parar      # desliga (o runner não sobe mais sozinho)
+```
+
+- Endereço local: `http://127.0.0.1:8080/__vps/tela/` (também pelo IP da LAN ou
+  tailnet, na mesma porta). Não é publicado na internet: as rotas `/__vps/*` só
+  existem no `:8080` local.
+- A página usa preto puro (OLED apaga os pixels). Ao tocar em **Acender**, ela
+  entra em tela cheia e pede *wake lock* ao navegador para a tela não apagar
+  enquanto o painel está aberto.
+- O coletor (`bin/vps-tela.py`) grava `~/vps/tela/stats.json` a cada 2 s; o
+  Caddy serve a página e o JSON em `/__vps/tela/` e `/__vps/stats.json`. O
+  layout se adapta: 4 colunas no Fold aberto (retrato ou paisagem) e 2 colunas
+  no ecrã de capa.
+- Depois de `vpsctl tela`, o watchdog mantém o coletor vivo e ele volta junto
+  com o servidor após um reboot. Para desligar de vez: `vpsctl tela parar`.
+- A bateria vem do `termux-battery-status` (app Termux:API); sem ele, o resto
+  do painel continua funcionando.
+
 ### Segredos
 
 Chaves de API e senhas **não** vão em `global.env` nem em `app.env` (um deploy

@@ -85,3 +85,4 @@ vpsctl backup status                              # rotina de backup
 | `docs/EXEMPLOS.md` | receitas por tipo de projeto |
 | `docs/LICOES.md` | aprendizados de implantação (cache/SW, login Google, SSE, agente de IA) |
 | `examples/app-node/` | esqueleto API + SPA numa porta |
+| `bin/vps-tela.py` · `bin/vps-tela.html` | painel OLED local (`vpsctl tela`): coletor + página |

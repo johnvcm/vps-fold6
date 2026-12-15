@@ -10,6 +10,7 @@
 #   vpsctl logs <nome>                acompanha logs
 #   vpsctl expose <nome> <dominio>    publica com HTTPS
 #   vpsctl backup                     backup de tudo
+#   vpsctl tela                       painel OLED local com stats do servidor
 #   vpsctl ssh <nome>                 entra no container do projeto
 # ============================================================================
 set -euo pipefail
@@ -1046,6 +1047,50 @@ cmd_doctor() {
 }
 
 # ---------------------------------------------------------------- help
+# ---------------------------------------------------------------- tela (painel OLED)
+cmd_tela() {
+  local sub="${1:-abrir}"
+  case "$sub" in
+    parar|stop)
+      rm -f "$STATE_DIR/tela.ativo"
+      tela_stop
+      ok "painel parado"
+      ;;
+    status)
+      hr
+      if pid_alive "$STATE_DIR/tela.pid"; then
+        printf 'coletor:  %s\n' "up (pid $(cat "$STATE_DIR/tela.pid" 2>/dev/null))"
+      else
+        printf 'coletor:  %s\n' "parado"
+      fi
+      printf 'url:      %s\n' "$(tela_url)"
+      if [ -s "$TELA_DIR/stats.json" ]; then
+        printf 'stats:    %s bytes · atualizado às %s\n' \
+          "$(wc -c < "$TELA_DIR/stats.json" | tr -d ' ')" \
+          "$(date -r "$TELA_DIR/stats.json" '+%H:%M:%S' 2>/dev/null || echo '-')"
+      else
+        printf 'stats:    ainda sem leitura\n'
+      fi
+      hr
+      ;;
+    abrir|start|on)
+      tela_start || die "não consegui iniciar o coletor do painel"
+      touch "$STATE_DIR/tela.ativo"
+      # garante as rotas /__vps/tela e /__vps/stats.json no Caddyfile (reload é barato)
+      reload_caddy
+      local url; url=$(tela_url)
+      ok "painel no ar em $url"
+      note "abra no navegador do Fold e toque em Acender (tela cheia + tela sempre ligada)"
+      # espera a primeira leitura para a página não abrir vazia
+      for _ in $(seq 1 15); do [ -s "$TELA_DIR/stats.json" ] && break; sleep 0.3; done
+      if [ "${2:-}" != "--nao-abrir" ] && command -v termux-open-url >/dev/null 2>&1; then
+        termux-open-url "$url" >/dev/null 2>&1 || true
+      fi
+      ;;
+    *) die "uso: vpsctl tela [abrir|parar|status]" ;;
+  esac
+}
+
 cmd_help() {
   cat <<EOF
 ${C_BLD}vpsctl${C_RESET} — VPS pessoal no Galaxy Z Fold 6
@@ -1079,6 +1124,7 @@ ${C_BLD}Público sem domínio (Tailscale Funnel)${C_RESET}
 ${C_BLD}Operação${C_RESET}
   doctor                  diagnóstico completo
   backup [agora|status|drive]  backup de bancos, arquivos e segredos (diário)
+  tela [abrir|parar|status]  painel OLED local: bateria, CPU, RAM, serviços, backup
   init                    prepara estrutura
 
 ${C_BLD}Exemplos${C_RESET}
@@ -1109,6 +1155,7 @@ case "${1:-help}" in
   rapido|rápido) shift; cmd_rapido "$@" ;;
   edge)    shift; cmd_edge "$@" ;;
   backup)  shift; cmd_backup "$@" ;;
+  tela)    shift; cmd_tela "$@" ;;
   destroy) shift; cmd_destroy "$@" ;;
   doctor)  cmd_doctor ;;
   help|-h|--help) cmd_help ;;
