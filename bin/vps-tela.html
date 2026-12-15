@@ -8,11 +8,11 @@
 <title>Fold · Painel</title>
 <style>
   :root {
-    --text: #f3ede8;
-    --dim: #938994;
-    --faint: #5f5664;
-    --line: #1c181e;
-    --track: #141116;
+    --text: #f5efea;
+    --dim: #9a909c;
+    --faint: #625969;
+    --line: #1d1920;
+    --track: #16131a;
     --amber: #ffb454;
     --mint: #63d9a8;
     --rose: #ff6f8f;
@@ -20,12 +20,12 @@
     --sky: #74bcff;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; background: #000; color: var(--text); }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--text); }
   body {
     font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     font-variant-numeric: tabular-nums;
-    min-height: 100vh;
     -webkit-font-smoothing: antialiased;
+    overflow: hidden;
   }
   body.idle { cursor: none; }
 
@@ -37,7 +37,7 @@
   .inicio.some { opacity: 0; pointer-events: none; }
   .inicio h1 { font-size: clamp(30px, 7vw, 56px); margin: 10px 0 8px; letter-spacing: -0.03em; font-weight: 650; }
   .inicio p { margin: 0 auto 28px; color: var(--dim); max-width: 22rem; line-height: 1.5; }
-  .inicio .olho { color: var(--amber); font-size: 12px; letter-spacing: .18em; text-transform: uppercase; letter-spacing: .2em; }
+  .inicio .olho { color: var(--amber); font-size: 12px; letter-spacing: .2em; text-transform: uppercase; }
   .inicio button {
     appearance: none; border: 0; cursor: pointer; color: #1a0f02; background: var(--amber);
     font: inherit; font-weight: 700; font-size: 17px; padding: 16px 34px; border-radius: 999px;
@@ -45,135 +45,261 @@
   }
   .inicio small { display: block; margin-top: 18px; color: var(--faint); font-size: 12.5px; }
 
-  /* ---- painel ---- */
+  /* ================================================================ painel
+     O layout usa a altura inteira da tela (100dvh). No ecrã frontal do Fold
+     (retrato estreito) tudo empilha e as listas de projetos/processos dividem
+     a sobra; no dobrável aberto vira grade de 4 colunas. */
   .painel {
-    padding: max(22px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
-             max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
-    display: flex; flex-direction: column; gap: 24px; max-width: 1180px; margin: 0 auto;
+    height: 100dvh;
+    max-width: 1180px;
+    margin: 0 auto;
+    /* O furo da câmera do Fold fica no topo central (tela de capa): reserva
+       uma faixa escura no alto para nenhum número passar por baixo dele. */
+    padding: max(42px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+             max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    display: grid;
+    gap: 10px 18px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "topo"
+      "bateria"
+      "cpu"
+      "temperaturas"
+      "projetos"
+      "sistema"
+      "processos"
+      "rodape";
   }
-  .topo { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 24px; }
-  .relogio { display: flex; align-items: baseline; gap: 6px; line-height: .9; }
-  .relogio #hora { font-size: clamp(64px, 16vw, 132px); font-weight: 650; letter-spacing: -0.045em; }
-  .relogio #seg { font-size: clamp(20px, 4vw, 34px); color: var(--faint); font-weight: 500; }
-  .lado { text-align: right; padding-bottom: 6px; }
-  .lado .dia { font-size: clamp(15px, 2.4vw, 20px); font-weight: 550; }
-  .lado .data { color: var(--dim); font-size: clamp(13px, 1.8vw, 15px); margin-top: 2px; }
-  .lado .mais { color: var(--faint); font-size: clamp(11.5px, 1.5vw, 13px); margin-top: 8px; letter-spacing: .01em; }
+  .topo { grid-area: topo; }
+  .bateria { grid-area: bateria; }
+  .cpu { grid-area: cpu; }
+  .temperaturas { grid-area: temperaturas; }
+  .projetos { grid-area: projetos; }
+  .sistema { grid-area: sistema; }
+  .processos { grid-area: processos; }
+  .rodape { grid-area: rodape; }
 
-  .grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 18px; }
-  .bateria, .cpu, .servicos, .processos, .temperaturas, .backup { grid-column: 1 / -1; }
-
-  .card { border-top: 1px solid var(--line); padding-top: 12px; min-width: 0; }
-  .rotulo { font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--faint); font-weight: 600; margin: 0 0 10px; }
-  .grande { font-size: clamp(44px, 9vw, 76px); font-weight: 650; letter-spacing: -0.04em; line-height: .95; }
-  .grande span { font-size: .42em; font-weight: 550; color: var(--dim); margin-left: 2px; letter-spacing: 0; }
-  .sub { color: var(--dim); font-size: 13px; margin: 8px 0 0; line-height: 1.45; }
-  .sub b { color: var(--text); font-weight: 550; }
-  .linha { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .card {
+    min-width: 0; min-height: 0;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+    display: flex; flex-direction: column;
+  }
+  .rotulo {
+    font-size: 10px; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--faint); font-weight: 650; margin: 0 0 6px; flex: none;
+  }
+  .linha-rotulo { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; flex: none; }
+  .linha-rotulo .rotulo { margin: 0; }
 
   .ok { color: var(--mint); }
+  .ativo { color: var(--text); }
   .warn { color: var(--amber); }
   .bad { color: var(--rose); }
-  .lilac { color: var(--lilac); }
-  .sky { color: var(--sky); }
+  .dim { color: var(--dim); }
+  .vazio { color: var(--faint); }
 
-  .barra { height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; margin-top: 16px; }
-  .barra > i { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--amber); transition: width .6s cubic-bezier(.2,.7,.2,1); }
-  .barra.fina { margin-top: 7px; height: 3px; }
-
-  .status-linha { display: inline-flex; align-items: center; gap: 8px; color: var(--dim); font-size: 14px; margin-top: 10px; }
   .ponto { width: 8px; height: 8px; border-radius: 999px; background: var(--faint); display: inline-block; flex: none; }
-  .ponto.ok { background: var(--mint); box-shadow: 0 0 10px rgba(99, 217, 168, .55); }
-  .ponto.warn { background: var(--amber); box-shadow: 0 0 10px rgba(255, 180, 84, .5); }
-  .ponto.bad { background: var(--rose); box-shadow: 0 0 10px rgba(255, 111, 143, .55); }
+  .ponto.ok { background: var(--mint); box-shadow: 0 0 10px rgba(99, 217, 168, .6); }
+  .ponto.warn { background: var(--amber); box-shadow: 0 0 10px rgba(255, 180, 84, .55); }
+  .ponto.bad { background: var(--rose); box-shadow: 0 0 10px rgba(255, 111, 143, .6); }
   .pulsar { animation: pulsar 1.8s ease-in-out infinite; }
   @keyframes pulsar { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
 
-  .cpu-cabeca { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-  .clusters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 22px; margin-top: 16px; }
-  .cluster { display: flex; flex-direction: column; gap: 3px; }
-  .cluster .linha span:first-child { color: var(--faint); font-size: 11px; letter-spacing: .04em; }
-  .cluster .linha span:last-child { color: var(--dim); font-size: 12px; }
-  .cluster .barra { margin-top: 4px; }
-  .cluster .barra > i { background: var(--lilac); }
+  .barra { height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; flex: none; }
+  .barra > i { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--mint); transition: width .5s cubic-bezier(.2,.7,.2,1); }
+  .barra > i.ok { background: var(--mint); }
+  .barra > i.warn { background: var(--amber); }
+  .barra > i.bad { background: var(--rose); }
+  .barra > i.amber { background: var(--amber); }
+  .barra > i.sky { background: var(--sky); }
+  .barra > i.lilac { background: var(--lilac); }
 
-  .tempos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
-  .tempo { display: flex; flex-direction: column; gap: 2px; }
-  .tempo .n { font-size: 12px; color: var(--faint); }
-  .tempo .v { font-size: clamp(20px, 4vw, 26px); font-weight: 600; }
-
-  .servicos-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0 28px; }
-  .servico { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #0f0d11; min-width: 0; }
-  .servico .nome { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14.5px; }
-  .servico .estado.meta { color: var(--faint); }
-  .servico .estado { color: var(--dim); font-size: 12px; flex: none; text-align: right; white-space: nowrap; }
-  .grupo-titulo { grid-column: 1 / -1; font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--faint); margin-top: 8px; }
-  .grupo-titulo:first-child { margin-top: 0; }
-
-  .proc { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #0f0d11; }
-  .proc .nome { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
-  .proc .mem { color: var(--dim); font-size: 13px; width: 68px; text-align: right; }
-  .proc .cpu-uso { color: var(--faint); font-size: 12.5px; width: 52px; text-align: right; }
-
-  .rodape { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--faint); font-size: 11.5px; padding-top: 6px; border-top: 1px solid var(--line); }
-  .rodape .dir { display: inline-flex; align-items: center; gap: 7px; }
-  .vazio { color: var(--faint); font-size: 13px; }
-  @media (max-width: 639px) {
-    .painel { gap: 16px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
-    .grade { gap: 16px 14px; }
-    .card { padding-top: 9px; }
-    .rotulo { margin-bottom: 7px; }
-    .relogio #hora { font-size: clamp(52px, 15vw, 84px); }
-    .relogio #seg { font-size: clamp(18px, 4vw, 28px); }
-    .grande { font-size: clamp(38px, 11vw, 60px); }
-    .tempos { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-    .tempo .v { font-size: clamp(17px, 4.6vw, 24px); }
-    .tempo .n { font-size: 10.5px; }
-    .servico { padding: 5px 0; }
-    .servico .nome { font-size: 13.5px; }
-    .proc { padding: 4px 0; }
-    .processos .proc:nth-child(n+4) { display: none; }
-    .barra { margin-top: 10px; }
+  /* ---- topo / relógio ---- */
+  .topo {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "relogio lado" "mais mais";
+    align-items: end;
+    column-gap: 12px;
+    row-gap: 2px;
+    border-top: 0;
+    padding-top: 0;
   }
+  .relogio { grid-area: relogio; display: flex; align-items: baseline; gap: 4px; line-height: .82; }
+  .relogio #hora { font-size: clamp(46px, 15.5vw, 72px); font-weight: 680; letter-spacing: -0.05em; }
+  .relogio #seg { font-size: clamp(14px, 4vw, 20px); color: var(--faint); font-weight: 550; }
+  .lado { grid-area: lado; text-align: right; min-width: 0; padding-bottom: 4px; }
+  .lado .dia { font-size: clamp(13px, 3.6vw, 18px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lado .data { font-size: clamp(11.5px, 3vw, 14px); color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mais { grid-area: mais; margin: 4px 0 0; font-size: clamp(10.5px, 2.8vw, 12.5px); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+  /* ---- bateria ---- */
+  .bateria-topo { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex: 1; min-height: 0; }
+  .bat-grande { font-size: clamp(44px, 13vw, 62px); font-weight: 680; letter-spacing: -0.04em; line-height: .9; }
+  .bat-grande span { font-size: .42em; font-weight: 550; color: var(--dim); margin-left: 1px; }
+  .bat-info { text-align: right; min-width: 0; padding-bottom: 2px; }
+  .status-linha { display: inline-flex; align-items: center; gap: 7px; font-size: clamp(12.5px, 3.2vw, 14px); color: var(--text); font-weight: 550; white-space: nowrap; }
+  .bat-info .sub { margin: 4px 0 0; font-size: clamp(11px, 2.8vw, 12.5px); color: var(--dim); white-space: nowrap; }
+  .bateria .barra { margin-top: 8px; height: 5px; }
+
+  /* ---- cpu / núcleos ---- */
+  .cpu-uso { display: inline-flex; align-items: baseline; gap: 12px; }
+  .cpu-uso #cpuUso { font-size: clamp(26px, 7.5vw, 38px); font-weight: 680; letter-spacing: -0.03em; line-height: 1; }
+  .cpu-uso #cpuUso span { font-size: .5em; color: var(--dim); font-weight: 550; }
+  .cpu-uso .sub { font-size: 11px; color: var(--faint); white-space: nowrap; }
+  .nucleos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; margin-top: 8px; flex: 1; align-content: space-evenly; }
+  .nucleo { min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 8px 7px; border-radius: 10px; background: #0b0a0d; }
+  .nucleo .base { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+  .nucleo .c { font-size: 10px; font-weight: 650; letter-spacing: .08em; color: var(--faint); }
+  .nucleo .f { font-size: 9.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nucleo .u { font-size: clamp(17px, 4.8vw, 22px); font-weight: 650; line-height: 1; letter-spacing: -0.02em; white-space: nowrap; }
+  .nucleo .u span { font-size: .6em; color: var(--dim); font-weight: 550; }
+
+  /* ---- temperaturas ---- */
+  .tempos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; flex: 1; align-items: center; }
+  .tempo { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .tempo .n { font-size: 10.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tempo .v { font-size: clamp(20px, 6vw, 27px); font-weight: 650; letter-spacing: -0.02em; }
+
+  /* ---- projetos ---- */
+  .projetos-lista { display: flex; flex-direction: column; justify-content: space-evenly; flex: 1; min-height: 0; overflow: hidden; }
+  .projeto { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px solid #110e14; min-width: 0; }
+  .projeto:last-child { border-bottom: 0; }
+  .projeto .nome-box { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .projeto .nome { font-size: clamp(15px, 4.2vw, 19px); font-weight: 650; letter-spacing: -0.01em; text-transform: capitalize; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .projeto .dominio { font-size: 10.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .projeto .dir { text-align: right; flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+  .projeto .ms { font-size: clamp(12px, 3vw, 14px); font-weight: 600; color: var(--text); white-space: nowrap; }
+  .projeto .porta { font-size: 10px; color: var(--faint); white-space: nowrap; }
+  .base-linha { display: flex; flex-wrap: wrap; gap: 3px 9px; margin-top: 5px; padding-top: 6px; border-top: 1px solid var(--line); flex: none; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: var(--dim); white-space: nowrap; }
+  .chip .ponto { width: 6px; height: 6px; box-shadow: none; }
+  .chip b { font-weight: 550; color: var(--faint); }
+
+  /* ---- sistema (RAM / disco / backup) ---- */
+  .sistema-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; flex: 1; align-content: center; }
+  .sis { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .sis .n { font-size: 10.5px; color: var(--faint); }
+  .sis .v { font-size: clamp(19px, 5.4vw, 25px); font-weight: 650; line-height: 1; letter-spacing: -0.02em; white-space: nowrap; }
+  .sis .v span { font-size: .55em; color: var(--dim); font-weight: 550; }
+  .sis .d { font-size: 10.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sis .barra { margin-top: 2px; height: 3px; }
+
+  /* ---- processos ---- */
+  .processos-lista { display: flex; flex-direction: column; justify-content: space-evenly; flex: 1; min-height: 0; overflow: hidden; }
+  .proc { display: flex; align-items: baseline; gap: 10px; padding: 2.5px 0; border-bottom: 1px solid #110e14; min-width: 0; }
+  .proc:last-child { border-bottom: 0; }
+  .proc .nome { flex: 1; min-width: 0; font-size: clamp(12.5px, 3.5vw, 14.5px); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .proc .mem { flex: none; font-size: 12px; color: var(--dim); }
+  .proc .cpu-uso { flex: none; width: 46px; text-align: right; font-size: 11px; color: var(--faint); }
+
+  /* ---- rodapé ---- */
+  .rodape { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--faint); font-size: 10.5px; border-top: 1px solid var(--line); padding-top: 5px; }
+  .rodape .dir { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+  /* ================================================================ dobrável aberto
+     A partir de 640 px de largura (Fold aberto, retrato ou paisagem) vira grade
+     de 4 colunas usando a altura toda. */
   @media (min-width: 640px) {
-    .grade { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 22px; }
-    .servicos-lista { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; }
-    .servico { padding: 4px 0; }
-    .bateria, .cpu, .servicos, .processos { grid-column: span 2; }
-    .temperaturas, .backup { grid-column: span 1; }
-    .painel { gap: 16px; padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
-    .relogio #hora { font-size: clamp(56px, 12vw, 108px); }
-    .relogio #seg { font-size: clamp(18px, 3vw, 30px); }
-    .card { padding-top: 10px; }
-    .rotulo { margin-bottom: 8px; }
-    .grande { font-size: clamp(38px, 6.4vw, 64px); }
-    .barra { margin-top: 12px; }
-    .servico { padding: 5px 0; }
-    .servico .nome { font-size: 13.5px; }
-    .proc { padding: 5px 0; }
+    .painel {
+      padding: max(14px, env(safe-area-inset-top)) 22px max(10px, env(safe-area-inset-bottom));
+      gap: 14px 22px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-rows: auto minmax(0, auto) minmax(0, auto) minmax(0, 1fr) auto;
+      grid-template-areas:
+        "topo topo topo topo"
+        "bateria bateria cpu cpu"
+        "temperaturas temperaturas sistema sistema"
+        "projetos projetos processos processos"
+        "rodape rodape rodape rodape";
+    }
+    .relogio { gap: 8px; }
+    .relogio #hora { font-size: clamp(46px, 10vw, 84px); }
+    .relogio #seg { font-size: clamp(16px, 2.8vw, 24px); }
+    .lado .dia { font-size: clamp(14px, 2.2vw, 18px); }
+    .lado .data { font-size: clamp(12px, 1.8vw, 14px); }
+    .mais { margin-top: 2px; }
+    .bat-grande { font-size: clamp(38px, 6.5vw, 58px); }
+    .bateria .barra { margin-top: 10px; }
+    .nucleos { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 8px; }
+    .nucleo { padding: 5px 7px 6px; }
+    .nucleo .u { font-size: clamp(15px, 2.6vw, 20px); }
+    .cpu-uso #cpuUso { font-size: clamp(24px, 4vw, 36px); }
+    .tempos { gap: 4px 10px; }
+    .tempo .v { font-size: clamp(19px, 3.2vw, 26px); }
+    .sistema-grade { gap: 16px; }
+    .sis .v { font-size: clamp(18px, 3vw, 24px); }
+    .projeto .nome { font-size: clamp(14px, 2.2vw, 18px); }
+    .proc .nome { font-size: clamp(12.5px, 1.9vw, 14px); }
+    .processos-lista .proc:nth-child(n+5) { display: flex; }
   }
 
-  @media (min-width: 640px) and (max-height: 760px) {
-    .painel { gap: 10px; padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
-    .grade { gap: 12px 22px; }
-    .relogio #hora { font-size: 48px; }
-    .relogio #seg { font-size: 18px; }
-    .lado .mais { margin-top: 4px; }
-    .card { padding-top: 7px; }
-    .rotulo { margin-bottom: 1px; }
-    .grande { font-size: 40px; }
-    .barra { margin-top: 8px; }
-    .clusters { margin-top: 8px; gap: 4px 22px; }
-    .processos .proc:nth-child(n+4) { display: none; }
-    .rodape { padding-top: 4px; }
+  /* Paisagem no Fold aberto e telas largas: 8 núcleos numa linha só. */
+  @media (min-width: 800px) {
+    .nucleos { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+    .nucleo { padding: 5px 5px 6px; }
+    .nucleo .f { display: none; }
+    .nucleo .u { font-size: clamp(14px, 2.2vw, 19px); }
   }
 
-  @media (min-width: 900px) {
-    .grade { gap: 28px 26px; }
-    .painel { gap: 24px; }
+  /* Paisagem no Fold aberto (841x673): mais baixo — aperta espaços e fontes. */
+  @media (min-width: 640px) and (max-height: 720px) {
+    .painel { gap: 8px 20px; padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+    .card { padding-top: 5px; }
+    .rotulo { margin-bottom: 3px; }
+    .relogio #hora { font-size: 46px; }
+    .relogio #seg { font-size: 16px; }
+    .lado .dia { font-size: 14px; }
+    .lado .data, .mais { font-size: 11.5px; }
+    .bat-grande { font-size: 38px; }
+    .bateria .barra { margin-top: 6px; }
+    .nucleos { margin-top: 4px; gap: 4px; }
+    .nucleo { padding: 4px 5px 5px; }
+    .nucleo .u { font-size: 15px; }
+    .tempo .v { font-size: 19px; }
+    .projeto { padding: 2px 0; }
+    .projeto .nome { font-size: 14px; }
+    .base-linha { margin-top: 2px; padding-top: 3px; gap: 1px 10px; }
+    .proc { padding: 1px 0; }
+    .rodape { padding-top: 3px; }
   }
 
+  @media (max-width: 639px) {
+    .processos-lista .proc:nth-child(n+5) { display: none; }
+  }
+  @media (max-width: 639px) and (max-height: 940px) {
+    .processos-lista .proc:nth-child(n+4) { display: none; }
+  }
+  /* Telas medianas de capa (ex.: 390x844): compacta o suficiente para os
+     processos aparecerem e nada ficar clipado. */
+  @media (max-width: 639px) and (max-height: 930px) {
+    .painel { gap: 7px 14px; padding-top: max(38px, env(safe-area-inset-top)); }
+    .card { padding-top: 5px; }
+    .rotulo { margin-bottom: 3px; }
+    .relogio #hora { font-size: clamp(44px, 14.5vw, 66px); }
+    .bateria .barra { margin-top: 5px; }
+    .nucleos { margin-top: 5px; gap: 5px 7px; }
+    .nucleo { padding: 4px 6px 5px; }
+    .tempo .v { font-size: clamp(19px, 5.4vw, 24px); }
+    .projeto { padding: 2px 0; }
+    .projeto .nome { font-size: clamp(14px, 3.9vw, 17px); }
+    .base-linha { margin-top: 3px; padding-top: 4px; }
+    .sis .v { font-size: clamp(18px, 5vw, 22px); }
+  }
+
+  /* Telas muito baixas (navegador com barra): garante que nada corte. */
+  @media (max-height: 780px) and (max-width: 639px) {
+    .processos-lista .proc:nth-child(n+3) { display: none; }
+    .painel { gap: 7px 14px; padding-top: max(38px, env(safe-area-inset-top)); }
+    .card { padding-top: 5px; }
+    .rotulo { margin-bottom: 3px; }
+    .relogio #hora { font-size: clamp(42px, 14vw, 58px); }
+    .nucleos { margin-top: 4px; gap: 5px 7px; }
+    .nucleo { padding: 4px 6px 5px; }
+    .bateria .barra { margin-top: 5px; }
+  }
 </style>
 </head>
 <body>
@@ -194,63 +320,49 @@
     <div class="lado">
       <div class="dia" id="diaSemana">&nbsp;</div>
       <div class="data" id="dataExt">&nbsp;</div>
-      <div class="mais" id="mais">&nbsp;</div>
     </div>
+    <p class="mais" id="mais">&nbsp;</p>
   </header>
 
-  <section class="grade">
-    <article class="card bateria">
-      <p class="rotulo">Bateria</p>
-      <div class="grande" id="batPct">—<span>%</span></div>
-      <div class="status-linha"><i class="ponto" id="batPonto"></i><span id="batStatus">—</span></div>
-      <div class="barra"><i id="batBarra"></i></div>
-      <p class="sub" id="batSub">&nbsp;</p>
-    </article>
-
-    <article class="card cpu">
-      <p class="rotulo">Processador</p>
-      <div class="cpu-cabeca">
-        <div class="grande" id="cpuUso">—<span>%</span></div>
-        <p class="sub" id="cpuSub" style="margin:0;text-align:right">&nbsp;</p>
+  <section class="card bateria">
+    <div class="rotulo">Bateria</div>
+    <div class="bateria-topo">
+      <div class="bat-grande" id="batPct">—</div>
+      <div class="bat-info">
+        <div class="status-linha"><i class="ponto" id="batPonto"></i><span id="batStatus">—</span></div>
+        <p class="sub" id="batSub">&nbsp;</p>
       </div>
-      <div class="clusters" id="clusters"></div>
-    </article>
+    </div>
+    <div class="barra"><i id="batBarra" class="amber"></i></div>
+  </section>
 
-    <article class="card temperaturas">
-      <p class="rotulo">Temperaturas</p>
-      <div class="tempos" id="tempos"></div>
-    </article>
+  <section class="card cpu">
+    <div class="linha-rotulo">
+      <span class="rotulo">Processador · núcleos</span>
+      <span class="cpu-uso"><span id="cpuUso">—<span>%</span></span></span>
+    </div>
+    <div class="nucleos" id="nucleos"></div>
+  </section>
 
-    <article class="card memoria">
-      <p class="rotulo">Memória</p>
-      <div class="grande" id="memPct" style="font-size:clamp(30px,6vw,44px)">—<span>%</span></div>
-      <div class="barra"><i id="memBarra" style="background:var(--sky)"></i></div>
-      <p class="sub" id="memSub">&nbsp;</p>
-    </article>
+  <section class="card temperaturas">
+    <div class="rotulo">Temperaturas</div>
+    <div class="tempos" id="tempos"></div>
+  </section>
 
-    <article class="card disco">
-      <p class="rotulo">Armazenamento</p>
-      <div class="grande" id="discoPct" style="font-size:clamp(30px,6vw,44px)">—<span>%</span></div>
-      <div class="barra"><i id="discoBarra" style="background:var(--mint)"></i></div>
-      <p class="sub" id="discoSub">&nbsp;</p>
-    </article>
+  <section class="card projetos">
+    <div class="rotulo">Projetos no servidor</div>
+    <div class="projetos-lista" id="projetos"></div>
+    <div class="base-linha" id="base"></div>
+  </section>
 
-    <article class="card backup">
-      <p class="rotulo">Backup</p>
-      <div class="grande" id="backupIdade" style="font-size:clamp(30px,6vw,44px)">—</div>
-      <div class="status-linha"><i class="ponto" id="backupPonto"></i><span id="backupStatus">—</span></div>
-      <p class="sub" id="backupSub">&nbsp;</p>
-    </article>
+  <section class="card sistema">
+    <div class="rotulo">Sistema</div>
+    <div class="sistema-grade" id="sistema"></div>
+  </section>
 
-    <article class="card servicos">
-      <p class="rotulo">Serviços</p>
-      <div class="servicos-lista" id="servicos"></div>
-    </article>
-
-    <article class="card processos">
-      <p class="rotulo">Processos · memória</p>
-      <div id="processos"></div>
-    </article>
+  <section class="card processos">
+    <div class="rotulo">Processos · memória</div>
+    <div class="processos-lista" id="processos"></div>
   </section>
 
   <footer class="rodape">
@@ -263,13 +375,19 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var DIAS = ["domingo","segunda-feira","terça-feira","quarta-feira","quinta-feira","sexta-feira","sábado"];
-  var MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+  var FUSO = "America/Sao_Paulo";
   var SAUDE = { GOOD: "boa", OVERHEAT: "superaquecendo", DEAD: "ruim", OVER_VOLTAGE: "sobretensão", COLD: "fria", UNKNOWN_GOOD: "—" };
+  var NOME_CURTO = { "Túnel Cloudflare": "Túnel" };
   var ultimoDados = null;
   var ultimoRecebido = 0;
   var wakeLock = null;
   var paginaCarregada = null;
+
+  // Horário de Brasília SEMPRE (o aparelho está em GMT): Intl com fuso explícito.
+  var fmtHora = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, hour: "2-digit", minute: "2-digit", hour12: false });
+  var fmtSeg = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, second: "2-digit" });
+  var fmtDia = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, weekday: "long" });
+  var fmtData = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit", year: "numeric" });
 
   function num(v, casas) {
     if (v === null || v === undefined || isNaN(v)) return "—";
@@ -282,27 +400,24 @@
     if (texto !== undefined) n.textContent = texto;
     return n;
   }
-  function classePor(v, bom, medio) {
-    if (v === null || v === undefined) return "";
-    if (v >= medio) return "bad";
-    if (v >= bom) return "warn";
-    return "ok";
-  }
+  function classeUso(v) { return v === null || v === undefined ? "ok" : v >= 85 ? "bad" : v >= 60 ? "warn" : "ok"; }
+  function classeTemp(v) { return v >= 60 ? "bad" : v >= 50 ? "warn" : ""; }
 
-  // ---------------------------------------------------------------- relógio local
+  // ---------------------------------------------------------------- relógio (Brasília)
   function relogio() {
-    var d = new Date();
-    $("hora").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-    $("seg").textContent = String(d.getSeconds()).padStart(2, "0");
-    $("diaSemana").textContent = DIAS[d.getDay()];
-    $("dataExt").textContent = d.getDate() + " de " + MESES[d.getMonth()] + " de " + d.getFullYear();
+    var agora = new Date();
+    var h = fmtHora.format(agora).replace(":", ":");
+    $("hora").textContent = h;
+    $("seg").textContent = fmtSeg.format(agora);
+    var dia = fmtDia.format(agora);
+    $("diaSemana").textContent = dia.charAt(0).toUpperCase() + dia.slice(1);
+    $("dataExt").textContent = fmtData.format(agora);
   }
   setInterval(relogio, 1000);
   relogio();
 
   // ---------------------------------------------------------------- pintar
   function pintar(d) {
-    // Página nova no servidor (deploy do HTML): recarrega sozinha para pegar o layout novo.
     if (d.pagina) {
       if (paginaCarregada === null) paginaCarregada = d.pagina;
       else if (d.pagina !== paginaCarregada) { location.reload(); return; }
@@ -310,7 +425,7 @@
     ultimoDados = d;
     ultimoRecebido = Date.now();
 
-    // sistema
+    // sistema (linha do topo)
     var s = d.sistema || {};
     var mais = [];
     if (s.uptime) mais.push("no ar há " + s.uptime);
@@ -322,8 +437,7 @@
     if (b) {
       $("batPct").innerHTML = num(b.percentual) + "<span>%</span>";
       $("batBarra").style.width = Math.max(0, Math.min(100, b.percentual)) + "%";
-      var ponto = $("batPonto");
-      ponto.className = "ponto " + (b.carregando && b.status !== "FULL" ? "warn pulsar" : b.percentual <= 15 ? "bad" : "ok");
+      $("batPonto").className = "ponto " + (b.carregando && b.status !== "FULL" ? "warn pulsar" : b.percentual <= 15 ? "bad" : "ok");
       var st = b.statusTexto || "—";
       if (b.pluggedTexto && b.plugged !== "UNPLUGGED") st += " · " + b.pluggedTexto;
       $("batStatus").textContent = st;
@@ -331,34 +445,36 @@
       if (b.temperatura !== null && b.temperatura !== undefined) sub.push(num(b.temperatura, 1) + " °C");
       if (b.voltagem) sub.push(num(b.voltagem, 2) + " V");
       if (b.saude && SAUDE[b.saude]) sub.push("saúde " + SAUDE[b.saude]);
-      $("batSub").textContent = sub.join("  ·  ");
+      $("batSub").textContent = sub.join("  ·  ") || "\u00a0";
     } else {
       $("batPct").innerHTML = "—";
-      $("batStatus").textContent = "sem leitura (termux-api?)";
-      $("batSub").textContent = "";
+      $("batStatus").textContent = "sem leitura";
+      $("batSub").textContent = "\u00a0";
     }
 
-    // cpu
+    // processador: total + 8 núcleos (uso e frequência atuais)
     var cpu = d.cpu || {};
     var uso = cpu.uso;
     $("cpuUso").innerHTML = (uso === null || uso === undefined ? "—" : num(uso, 0)) + "<span>%</span>";
-    $("cpuUso").className = "grande " + classePor(uso, 55, 80);
-    $("cpuSub").textContent = (s.nucleos ? s.nucleos + " núcleos" : "") + (s.load && s.load.length ? "  ·  carga " + num(s.load[0], 1) : "");
-    var cl = $("clusters");
-    limpar(cl);
-    (cpu.frequencias || []).forEach(function (f) {
-      var box = el("div", "cluster");
-      var linha = el("div", "linha");
-      linha.appendChild(el("span", "", "cluster " + f.cpu));
-      linha.appendChild(el("span", "", num(f.mhz) + " MHz"));
-      box.appendChild(linha);
+    $("cpuUso").className = uso === null || uso === undefined ? "" : classeUso(uso);
+    var nucleos = cpu.nucleos || [];
+    var nc = $("nucleos");
+    limpar(nc);
+    nucleos.forEach(function (n) {
+      var box = el("div", "nucleo");
+      var base = el("div", "base");
+      base.appendChild(el("span", "c", "C" + n.cpu));
+      base.appendChild(el("span", "f", n.mhz ? (n.mhz >= 1000 ? num(n.mhz / 1000, 1) + " GHz" : n.mhz + " MHz") : ""));
+      box.appendChild(base);
+      var u = el("span", "u " + (n.uso === null || n.uso === undefined ? "vazio" : classeUso(n.uso)));
+      u.innerHTML = (n.uso === null || n.uso === undefined ? "—" : num(n.uso, 0)) + "<span>%</span>";
+      box.appendChild(u);
       var barra = el("div", "barra");
-      var fill = el("i");
-      var pct = f.maxMhz ? Math.max(2, Math.min(100, (f.mhz / f.maxMhz) * 100)) : 50;
-      fill.style.width = pct + "%";
+      var fill = el("i", n.uso === null || n.uso === undefined ? "ok" : classeUso(n.uso));
+      fill.style.width = (n.uso === null || n.uso === undefined ? 0 : Math.max(2, n.uso)) + "%";
       barra.appendChild(fill);
       box.appendChild(barra);
-      cl.appendChild(box);
+      nc.appendChild(box);
     });
 
     // temperaturas
@@ -367,74 +483,107 @@
     (d.temperaturas || []).forEach(function (t) {
       var box = el("div", "tempo");
       box.appendChild(el("span", "n", t.nome));
-      var cor = t.celsius >= 60 ? "bad" : t.celsius >= 50 ? "warn" : "";
-      box.appendChild(el("span", "v " + cor, num(t.celsius, 1) + "°"));
+      box.appendChild(el("span", "v " + classeTemp(t.celsius), num(t.celsius, 1) + "°"));
       tp.appendChild(box);
     });
     if (!tp.firstChild) tp.appendChild(el("p", "vazio", "sem zonas térmicas"));
 
-    // memória
-    var m = d.memoria || {};
-    $("memPct").innerHTML = num(m.percentual, 0) + "<span>%</span>";
-    $("memBarra").style.width = Math.max(0, Math.min(100, m.percentual || 0)) + "%";
-    $("memSub").innerHTML = "<b>" + num((m.usadoMb || 0) / 1024, 1) + " GB</b> em uso de " + num((m.totalMb || 0) / 1024, 1) + " GB";
-
-    // armazenamento
-    var a = d.armazenamento || {};
-    $("discoPct").innerHTML = num(a.percentual, 0) + "<span>%</span>";
-    $("discoBarra").style.width = Math.max(0, Math.min(100, a.percentual || 0)) + "%";
-    $("discoSub").innerHTML = "<b>" + num(a.livreGb) + " GB</b> livres · " + num(a.usadoGb, 1) + " GB usados";
-
-    // backup
-    var bk = d.backup || {};
-    if (bk.idadeHoras === null || bk.idadeHoras === undefined) {
-      $("backupIdade").textContent = "nunca";
-      $("backupPonto").className = "ponto bad";
-      $("backupStatus").textContent = "sem backup registrado";
-    } else {
-      var h = bk.idadeHoras;
-      $("backupIdade").textContent = h < 1 ? "agora" : "há " + h + " h";
-      $("backupIdade").className = "grande " + (bk.ok ? "" : "bad");
-      $("backupPonto").className = "ponto " + (bk.ok ? "ok" : "bad");
-      $("backupStatus").textContent = bk.ok ? "em dia" : "atrasado (> 48 h)";
-    }
-    var destinos = [];
-    if (bk.remotoEm) destinos.push("local e Drive");
-    else if (bk.localEm) destinos.push("só local");
-    $("backupSub").textContent = (bk.ultimoDia ? "último dia " + bk.ultimoDia : "") + (destinos.length ? "  ·  " + destinos[0] : "");
-
-    // serviços
-    var sv = $("servicos");
-    limpar(sv);
-    var grupos = { base: "Borda e bases", app: "Projetos" };
-    ["base", "app"].forEach(function (g) {
-      var itens = (d.servicos || []).filter(function (x) { return x.grupo === g; });
-      if (!itens.length) return;
-      sv.appendChild(el("div", "grupo-titulo", grupos[g]));
-      itens.forEach(function (x) {
-        var row = el("div", "servico");
-        var estado = x.estado;
-        var cls = estado === "up" ? "ok" : estado === "sem-resposta" ? "warn" : estado === "down" ? "bad" : "";
-        var detalhe = x.nome + (x.porta ? " · porta " + x.porta : "") + " · " + (estado === "up" ? "no ar" : estado === "down" ? "fora do ar" : estado === "estatico" ? "estático" : estado === "sem-resposta" ? "sem resposta" : estado);
-        row.title = detalhe;
-        row.appendChild(el("i", "ponto " + cls));
-        row.appendChild(el("span", "nome", x.nome));
-        // À direita só o que agrega: latência quando no ar, ou o aviso quando não está.
-        var txt, cor;
-        if (estado === "up") {
-          txt = x.respostaMs !== null && x.respostaMs !== undefined ? num(x.respostaMs, 0) + " ms" : "ok";
-          cor = "meta";
-        } else if (estado === "static" || estado === "estatico") {
-          txt = "estático"; cor = "vazio";
-        } else if (estado === "sem-resposta") {
-          txt = "sem resp."; cor = "warn";
-        } else {
-          txt = "fora"; cor = "bad";
-        }
-        row.appendChild(el("span", "estado " + cor, txt));
-        sv.appendChild(row);
-      });
+    // projetos e serviços de base
+    var servicos = d.servicos || [];
+    var pj = $("projetos");
+    limpar(pj);
+    // Projetos ordenados pelo uso: mais requisições no último minuto primeiro,
+    // depois CPU, memória e nome. Quem está sendo usado sobe para o topo.
+    var apps = servicos.filter(function (x) { return x.grupo === "app"; });
+    apps.sort(function (a, b) {
+      return (b.requisicoes1min || 0) - (a.requisicoes1min || 0) ||
+        (b.cpu || 0) - (a.cpu || 0) ||
+        (b.memMb || 0) - (a.memMb || 0) ||
+        String(a.nome).localeCompare(String(b.nome));
     });
+    if (!apps.length) pj.appendChild(el("p", "vazio", "nenhum projeto cadastrado"));
+    apps.forEach(function (x) {
+      var estado = x.estado;
+      var cls = estado === "up" ? "ok" : estado === "sem-resposta" ? "warn" : estado === "down" ? "bad" : "";
+      var row = el("div", "projeto");
+      var req = x.requisicoes1min || 0;
+      var mem = x.memMb || 0;
+      var cpu = x.cpu || 0;
+      var lat = x.respostaMs !== null && x.respostaMs !== undefined ? num(x.respostaMs, 0) + " ms" : "";
+      var detalhes = [];
+      if (estado !== "estatico") {
+        detalhes.push(num(cpu, cpu >= 10 ? 0 : 1) + "%");
+        detalhes.push(num(mem, 0) + " MB");
+      }
+      if (lat) detalhes.push(lat);
+      row.title = x.nome +
+        " · " + (estado === "up" ? "no ar" : estado === "down" ? "fora do ar" : estado === "estatico" ? "estático" : "sem resposta") +
+        " · " + req + " req/min" + ((x.erros1min || 0) > 0 ? " · " + x.erros1min + " erros 5xx/min" : "") +
+        " · " + detalhes.join(" · ");
+      row.appendChild(el("i", "ponto " + cls));
+      var nb = el("div", "nome-box");
+      nb.appendChild(el("span", "nome", x.nome));
+      nb.appendChild(el("span", "dominio", x.dominio || (x.tipo === "static" ? "arquivos estáticos" : "")));
+      row.appendChild(nb);
+      var dir = el("div", "dir");
+      var principal, classePrincipal = "ms";
+      if (estado === "down") { principal = "fora"; classePrincipal = "ms bad"; }
+      else if (estado === "sem-resposta") { principal = "sem resp."; classePrincipal = "ms warn"; }
+      else if (estado === "estatico") { principal = req > 0 ? req + " req/min" : "estático"; classePrincipal = "ms" + (req > 0 ? " ativo" : " vazio"); }
+      else if (req > 0) { principal = req + " req/min"; classePrincipal = "ms ativo"; }
+      else { principal = "em espera"; classePrincipal = "ms vazio"; }
+      dir.appendChild(el("span", classePrincipal, principal));
+      var secundario = estado === "down" || estado === "sem-resposta" || estado === "estatico"
+        ? (x.porta ? "porta " + x.porta : "")
+        : detalhes.join(" · ");
+      dir.appendChild(el("span", "porta", secundario));
+      row.appendChild(dir);
+      pj.appendChild(row);
+    });
+    var bl = $("base");
+    limpar(bl);
+    servicos.filter(function (x) { return x.grupo === "base"; }).forEach(function (x) {
+      var estado = x.estado;
+      var cls = estado === "up" ? "ok" : estado === "sem-resposta" ? "warn" : estado === "down" ? "bad" : "";
+      var chip = el("span", "chip", "");
+      chip.appendChild(el("i", "ponto " + cls));
+      chip.appendChild(el("span", "", NOME_CURTO[x.nome] || x.nome));
+      var extra = estado === "up" ? (x.respostaMs !== null && x.respostaMs !== undefined ? num(x.respostaMs, 0) + " ms" : "ok") : estado === "down" ? "fora" : "—";
+      chip.appendChild(el("b", "", extra));
+      bl.appendChild(chip);
+    });
+
+    // sistema: memória, armazenamento, backup
+    var m = d.memoria || {};
+    var a = d.armazenamento || {};
+    var bk = d.backup || {};
+    var sis = $("sistema");
+    limpar(sis);
+
+    var cMem = el("div", "sis");
+    cMem.appendChild(el("span", "n", "Memória"));
+    var vMem = el("span", "v"); vMem.innerHTML = num(m.percentual, 0) + "<span>%</span>";
+    cMem.appendChild(vMem);
+    cMem.appendChild(el("span", "d", num((m.usadoMb || 0) / 1024, 1) + " de " + num((m.totalMb || 0) / 1024, 1) + " GB"));
+    var bMem = el("div", "barra"); var fMem = el("i", "sky"); fMem.style.width = Math.max(0, Math.min(100, m.percentual || 0)) + "%"; bMem.appendChild(fMem); cMem.appendChild(bMem);
+    sis.appendChild(cMem);
+
+    var cDisco = el("div", "sis");
+    cDisco.appendChild(el("span", "n", "Armazenamento"));
+    var vDisco = el("span", "v"); vDisco.innerHTML = num(a.percentual, 0) + "<span>%</span>";
+    cDisco.appendChild(vDisco);
+    cDisco.appendChild(el("span", "d", num(a.livreGb) + " GB livres"));
+    var bDisco = el("div", "barra"); var fDisco = el("i", "lilac"); fDisco.style.width = Math.max(2, Math.min(100, a.percentual || 0)) + "%"; bDisco.appendChild(fDisco); cDisco.appendChild(bDisco);
+    sis.appendChild(cDisco);
+
+    var cBack = el("div", "sis");
+    cBack.appendChild(el("span", "n", "Backup"));
+    var idade = bk.idadeHoras;
+    var vBack = el("span", "v " + (idade === null || idade === undefined ? "bad" : bk.ok ? "ok" : "bad"));
+    vBack.textContent = idade === null || idade === undefined ? "nunca" : (idade < 1 ? "agora" : idade + " h");
+    cBack.appendChild(vBack);
+    cBack.appendChild(el("span", "d", idade === null || idade === undefined ? "sem registro" : (bk.ok ? "em dia" : "atrasado") + (bk.ultimoDia ? " · " + bk.ultimoDia.slice(8, 10) + "/" + bk.ultimoDia.slice(5, 7) : "")));
+    sis.appendChild(cBack);
 
     // processos
     var pr = $("processos");
@@ -475,7 +624,6 @@
     $("telaEstado").textContent = ativo ? "tela acesa" : "tela normal";
   }
   var CHAVE_ACORDADO = "painel-acordado";
-
   function pedirTela() {
     if (!("wakeLock" in navigator)) { pontoTela(); return Promise.reject(new Error("sem wakeLock")); }
     return navigator.wakeLock.request("screen").then(function (lock) {
@@ -497,41 +645,29 @@
     pedirTelaCheia();
     pedirTela().catch(function () {});
   }
-
-  // Devolve o wake lock quando a aba volta a ficar visível (troca de app, tela
-  // que apagou e foi reacesa).
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden && $("inicio").classList.contains("some") && !wakeLock) {
       pedirTela().catch(function () {});
     }
   });
-  // Rede de segurança: se o lock sumir sem a aba sair de vista, tenta de novo.
   setInterval(function () {
     if (!document.hidden && $("inicio").classList.contains("some") && !wakeLock) {
       pedirTela().catch(function () {});
     }
   }, 20000);
-
   $("acender").addEventListener("click", acordar);
   pontoTela();
 
-  // Recarregou sozinho (deploy do HTML) ou o navegador reabriu: se já estava
-  // aceso, não mostra a abertura de novo; tenta o wake lock direto e devolve
-  // tela cheia no próximo toque (fullscreen exige gesto da pessoa).
   var jaAcordado = false;
   try { jaAcordado = localStorage.getItem(CHAVE_ACORDADO) === "1"; } catch (e) {}
   if (jaAcordado) {
     $("inicio").classList.add("some");
-    pedirTela().catch(function () {
-      // O navegador recusou sem gesto: pede um toque em vez de deixar a tela apagar.
-      $("inicio").classList.remove("some");
-    });
+    pedirTela().catch(function () { $("inicio").classList.remove("some"); });
     document.addEventListener("pointerdown", function () {
       if ($("inicio").classList.contains("some")) pedirTelaCheia();
     });
   }
 
-  // cursor some quando ninguém mexe (útil em tela touch com mouse)
   var timerCursor;
   function mexeu() {
     document.body.classList.remove("idle");

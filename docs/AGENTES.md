@@ -121,6 +121,32 @@ Três detalhes do restic no Android que custam tempo:
 48 h sem sucesso. Se você mudar a rotina, mantenha essa checagem: backup que
 para em silêncio é o mesmo que não existir.
 
+### Fazer o projeto aparecer certo no painel OLED (`vpsctl tela`)
+
+O painel mostra os projetos **em função do uso** (mais requisições no último
+minuto primeiro, depois CPU e memória) e lê isso de três lugares. Para o seu
+projeto aparecer bem:
+
+1. **Crie por `vpsctl new` e publique com `vpsctl expose <nome> <dominio>`.**
+   O painel conta as requisições pelo `Host` no log de acesso do Caddy
+   (`~/vps/logs/caddy-access.log`, JSON). Sem `DOMAIN` no `meta.env` não há
+   contagem; tráfego direto em `127.0.0.1:<porta>` não é contado.
+2. **Exponha `GET /api/health` → 200**, rápido, sem autenticação e sem consulta
+   pesada (um `select 1` no máximo). O painel chama a cada 2 s (timeout de
+   0,5 s) para mostrar estado e latência; se a rota não existir, cai para um
+   teste TCP na porta (sem validar o que respondeu).
+3. **Rode o app dentro da árvore do container** (`start.sh` → Supervisor →
+   proot; o `meta.env` já traz `ALIAS=vps-<nome>`). CPU, memória e contagem de
+   processos do projeto são somados pela árvore do proot desse alias. App que
+   daemoniza com `setsid`/`nohup` para fora do container sai da conta.
+
+Não é preciso instrumentar o app para contar requisições: o log do Caddy já
+registra cada chamada HTTP. Trabalho fora de HTTP (worker, bot) não entra nas
+requisições, mas aparece em CPU/memória se rodar no container.
+
+O coletor lê do `meta.env` só `NOME`, `TIPO`, `PORT`, `DOMAIN`, `ALIAS` e
+`ENABLED` — nunca senha — e não altera nada nos projetos.
+
 ### Antes de concluir qualquer mudança
 
 ```bash

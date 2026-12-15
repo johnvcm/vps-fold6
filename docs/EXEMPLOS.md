@@ -262,3 +262,9 @@ No código: `chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_E
 4. Logs vão para stdout/stderr (o Supervisor captura em `/srv/logs/`).
 5. Um worker/single process — RAM é o recurso escasso.
 6. Streams longos têm heartbeat.
+7. `GET /api/health` responde 200 rápido, sem auth: é o que o painel OLED usa
+   para estado e latência (`vpsctl tela`).
+8. Publicado com `vpsctl expose` (`DOMAIN` no `meta.env`): é o que faz as
+   requisições do projeto serem contadas no painel, por `Host` no log do Caddy.
+9. Roda dentro do container, sem daemonizar: é assim que CPU e memória entram
+   na conta do projeto no painel (árvore do proot `ALIAS=vps-<nome>`).

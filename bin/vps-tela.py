@@ -19,6 +19,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 VPS_HOME = Path(os.environ.get("VPS_HOME") or (Path.home() / "vps")).resolve()
@@ -180,41 +181,91 @@ def temperaturas() -> list[dict]:
     return saida
 
 
-def frequencias() -> list[dict]:
-    base = Path("/sys/devices/system/cpu/cpufreq")
+_idle_anterior: dict[int, int] | None = None
+_mono_anterior = 0.0
+_uso_cache: list[dict] = []
+_uso_cache_em = 0.0
+
+
+def _idle_us(cpu: int) -> int | None:
+    """Tempo ocioso acumulado do núcleo (soma dos estados de cpuidle, em microssegundos).
+    O /proc/stat é bloqueado no Android, mas o cpuidle de cada núcleo é legível."""
+    base = Path(f"/sys/devices/system/cpu/cpu{cpu}/cpuidle")
+    try:
+        estados = [p for p in base.iterdir() if p.name.startswith("state")]
+    except OSError:
+        return None
+    if not estados:
+        return None
+    total = 0
+    for estado in estados:
+        try:
+            total += int((estado / "time").read_text().strip())
+        except (OSError, ValueError):
+            pass
+    return total
+
+
+def _freq_mhz(cpu: int) -> int | None:
+    bruto = ler_texto(Path(f"/sys/devices/system/cpu/cpu{cpu}/cpufreq/scaling_cur_freq")).strip()
+    if bruto.isdigit():
+        return round(int(bruto) / 1000)
+    return None
+
+
+def _cpus() -> list[int]:
+    base = Path("/sys/devices/system/cpu")
+    cpus: list[int] = []
+    for p in base.glob("cpu[0-9]*"):
+        sufixo = re.sub(r"\D", "", p.name)
+        if sufixo.isdigit():
+            cpus.append(int(sufixo))
+    return sorted(set(cpus))
+
+
+def nucleos() -> list[dict]:
+    """Uso (%) e frequência (MHz) de cada núcleo, calculado pela variação do cpuidle
+    desde a amostra anterior. A primeira leitura faz uma amostra curta de 0,25 s."""
+    global _idle_anterior, _mono_anterior, _uso_cache, _uso_cache_em
+
+    agora = time.monotonic()
+    if _idle_anterior is None:
+        _idle_anterior = {c: (_idle_us(c) or 0) for c in _cpus()}
+        _mono_anterior = time.monotonic()
+        time.sleep(0.25)
+        agora = time.monotonic()
+    # atualiza o cálculo a cada ~1 s (o loop é de 2 s); entre leituras, devolve o cache
+    if _uso_cache and agora - _uso_cache_em < 0.9:
+        return [dict(n, mhz=_freq_mhz(n["cpu"])) for n in _uso_cache]
+
+    dt_us = max(1.0, (agora - _mono_anterior) * 1_000_000)
+    atuais = _idle_anterior
     saida: list[dict] = []
-    for policy in sorted(base.glob("policy*"), key=lambda p: int(re.sub(r"\D", "", p.name) or 0)):
-        atual = ler_texto(policy / "scaling_cur_freq").strip()
-        maximo = ler_texto(policy / "cpuinfo_max_freq").strip()
-        if not atual.isdigit():
+    for cpu in _cpus():
+        idle = _idle_us(cpu)
+        if idle is None:
+            saida.append({"cpu": cpu, "uso": None, "mhz": _freq_mhz(cpu)})
             continue
-        cpu = re.sub(r"\D", "", policy.name) or "0"
-        saida.append(
-            {
-                "policy": policy.name,
-                "cpu": int(cpu),
-                "mhz": round(int(atual) / 1000),
-                "maxMhz": round(int(maximo) / 1000) if maximo.isdigit() else None,
-            }
-        )
+        antes = atuais.get(cpu)
+        prev = _idle_anterior.get(cpu)
+        uso: float | None = None
+        if prev is not None:
+            delta = idle - prev
+            uso = round(max(0.0, min(100.0, (1 - delta / dt_us) * 100)), 1)
+        atuais[cpu] = idle
+        saida.append({"cpu": cpu, "uso": uso, "mhz": _freq_mhz(cpu)})
+    _idle_anterior = atuais
+    _mono_anterior = agora
+    _uso_cache = [{"cpu": n["cpu"], "uso": n["uso"]} for n in saida]
+    _uso_cache_em = agora
     return saida
 
 
-def uso_cpu() -> float | None:
-    """Uso percentual (0–100) a partir da segunda amostra do top (a primeira é média desde o boot)."""
-    saida = rodar("top", "-b", "-n", "2", "-d", "0.3", timeout=3.0)
-    linhas = [l for l in saida.splitlines() if "%cpu" in l and "%idle" in l]
-    if not linhas:
+def uso_cpu(nucleos_lista: list[dict]) -> float | None:
+    usos = [n["uso"] for n in nucleos_lista if isinstance(n.get("uso"), (int, float))]
+    if not usos:
         return None
-    m_total = re.search(r"(\d+(?:\.\d+)?)%cpu", linhas[-1])
-    m_idle = re.search(r"(\d+(?:\.\d+)?)%idle", linhas[-1])
-    if not m_total or not m_idle:
-        return None
-    total = float(m_total.group(1))
-    idle = float(m_idle.group(1))
-    if total <= 0:
-        return None
-    return round(max(0.0, min(100.0, (1 - idle / total) * 100)), 1)
+    return round(sum(usos) / len(usos), 1)
 
 
 def memoria() -> dict:
@@ -283,7 +334,7 @@ def sistema() -> dict:
 def processos(limite: int = 5) -> list[dict]:
     saida = rodar("ps", "-A", "-o", "pid,pcpu,rss,comm", timeout=1.5)
     itens: list[dict] = []
-    ignorar = {"ps", "top", "sh", "bash", "sleep", "sort", "head", "cat", "grep"}
+    ignorar = {"ps", "top", "sh", "bash", "sleep", "sort", "head", "cat", "grep", "python3", "vps-tela.py"}
     for linha in saida.splitlines()[1:]:
         partes = linha.split(None, 3)
         if len(partes) < 4:
@@ -291,6 +342,9 @@ def processos(limite: int = 5) -> list[dict]:
         pid_txt, cpu_txt, rss_txt, comm = partes
         nome = os.path.basename(comm.strip())
         if nome in ignorar or not pid_txt.isdigit():
+            continue
+        # com.termux* são serviços do próprio app Android, não do servidor.
+        if nome.startswith("com."):
             continue
         try:
             itens.append(
@@ -316,12 +370,213 @@ def processos(limite: int = 5) -> list[dict]:
     return lista[:limite]
 
 
+# ------------------------------------------------------------------ uso por projeto
+# O painel mostra os projetos em função do uso:
+#  - requisições: log de acesso do Caddy (formato JSON), contadas por Host;
+#  - CPU e memória: soma dos processos da árvore do proot do container;
+#  - latência/estado: GET /api/health do projeto (fallback: conexão TCP na porta).
+LOG_ACESSO = VPS_HOME / "logs" / "caddy-access.log"
+_log_offset = 0
+_log_pedidos: dict[str, list[float]] = {}
+_log_erros: dict[str, list[float]] = {}
+
+
+def _ler_novos_pedidos() -> None:
+    """Lê só o que foi acrescentado ao log do Caddy desde a última leitura."""
+    global _log_offset
+    try:
+        tamanho = LOG_ACESSO.stat().st_size
+    except OSError:
+        return
+    if tamanho < _log_offset:
+        _log_offset = 0  # log rotacionado: recomeça
+    if tamanho <= _log_offset:
+        return
+    try:
+        with LOG_ACESSO.open("rb") as arquivo:
+            arquivo.seek(_log_offset)
+            bloco = arquivo.read(min(tamanho - _log_offset, 4 * 1024 * 1024))
+    except OSError:
+        return
+    corte = bloco.rfind(b"\n")
+    if corte < 0:
+        return
+    completo = bloco[: corte + 1]
+    _log_offset += len(completo)
+    agora = time.time()
+    for linha in completo.splitlines():
+        texto = linha.decode("utf-8", errors="ignore").strip()
+        if not texto.startswith("{"):
+            continue  # linhas antigas em formato console (antes da troca para json)
+        try:
+            item = json.loads(texto)
+        except json.JSONDecodeError:
+            continue
+        if not str(item.get("logger", "")).endswith("http.log.access"):
+            continue
+        pedido = item.get("request") or {}
+        host = str(pedido.get("host") or "").split(":")[0].lower()
+        if not host:
+            continue
+        ts = item.get("ts")
+        quando = float(ts) if isinstance(ts, (int, float)) else agora
+        _log_pedidos.setdefault(host, []).append(quando)
+        try:
+            if int(item.get("status") or 0) >= 500:
+                _log_erros.setdefault(host, []).append(quando)
+        except (TypeError, ValueError):
+            pass
+    limite = agora - 120
+    for host, lista in list(_log_pedidos.items()):
+        if not lista or lista[-1] < limite:
+            _log_pedidos.pop(host, None)
+        elif lista[0] < limite:
+            _log_pedidos[host] = [t for t in lista if t >= limite]
+    for host, lista in list(_log_erros.items()):
+        filtrada = [t for t in lista if t >= limite]
+        if filtrada:
+            _log_erros[host] = filtrada
+        else:
+            _log_erros.pop(host, None)
+
+
+_ticks_hz = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+_cpu_anterior: dict[str, tuple[int, float]] = {}
+
+
+def _tabela_ps() -> tuple[dict[int, dict], dict[int, list[int]]]:
+    saida = rodar("ps", "-A", "-o", "pid,ppid,rss,args", timeout=1.5)
+    procs: dict[int, dict] = {}
+    for linha in saida.splitlines()[1:]:
+        partes = linha.strip().split(None, 3)
+        if len(partes) < 4:
+            continue
+        pid_txt, ppid_txt, rss_txt, args = partes
+        if not (pid_txt.isdigit() and ppid_txt.isdigit() and rss_txt.isdigit()):
+            continue
+        procs[int(pid_txt)] = {"ppid": int(ppid_txt), "rss_kb": int(rss_txt), "args": args}
+    filhos: dict[int, list[int]] = {}
+    for pid, p in procs.items():
+        filhos.setdefault(p["ppid"], []).append(pid)
+    return procs, filhos
+
+
+def _descendentes(raiz: int, filhos: dict[int, list[int]]) -> list[int]:
+    pilha = [raiz]
+    vistos: list[int] = []
+    while pilha:
+        p = pilha.pop()
+        vistos.append(p)
+        pilha.extend(filhos.get(p, []))
+    return vistos
+
+
+def _cpu_ticks(pid: int) -> int | None:
+    try:
+        texto = Path(f"/proc/{pid}/stat").read_text()
+        pos = texto.rfind(")")
+        if pos < 0:
+            return None
+        campos = texto[pos + 2 :].split()
+        return int(campos[11]) + int(campos[12])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _uso_projetos(apps: list[dict[str, str]]) -> dict[str, dict]:
+    """CPU (%) instantânea, memória (MB) e nº de processos de cada container."""
+    procs, filhos = _tabela_ps()
+    agora = time.monotonic()
+    resultado: dict[str, dict] = {}
+    for app in apps:
+        nome = app["nome"]
+        alias = app.get("alias") or f"vps-{nome}"
+        if app.get("tipo") == "static":
+            resultado[nome] = {"cpu": 0.0, "memMb": 0.0, "processos": 0}
+            continue
+        raizes = [
+            pid
+            for pid, p in procs.items()
+            if "proot" in p["args"] and f"containers/{alias}/" in p["args"]
+        ]
+        if not raizes:
+            _cpu_anterior.pop(nome, None)
+            resultado[nome] = {"cpu": 0.0, "memMb": 0.0, "processos": 0}
+            continue
+        pids: set[int] = set()
+        for raiz in raizes:
+            pids.update(_descendentes(raiz, filhos))
+        mem_mb = round(sum(procs[p]["rss_kb"] for p in pids if p in procs) / 1024, 1)
+        ticks = sum((_cpu_ticks(p) or 0) for p in pids)
+        cpu = 0.0
+        anterior = _cpu_anterior.get(nome)
+        if anterior is not None:
+            dt = agora - anterior[1]
+            if dt > 0.1:
+                cpu = round(max(0.0, (ticks - anterior[0]) / _ticks_hz / dt * 100), 1)
+        _cpu_anterior[nome] = (ticks, agora)
+        resultado[nome] = {"cpu": cpu, "memMb": mem_mb, "processos": len(pids)}
+    return resultado
+
+
+def health_ms(porta: int | None) -> float | None:
+    """Latência de GET /api/health (contrato dos projetos); se não houver, TCP na porta."""
+    if not porta:
+        return None
+    inicio = time.perf_counter()
+    try:
+        pedido = urllib.request.Request(f"http://127.0.0.1:{porta}/api/health", method="GET")
+        with urllib.request.urlopen(pedido, timeout=0.5) as resp:
+            if resp.status == 200:
+                return round((time.perf_counter() - inicio) * 1000, 1)
+    except Exception:  # noqa: BLE001 — projeto sem /api/health ou fora do ar
+        pass
+    return porta_ms(porta)
+
+
+def _janela(host: str, agora: float, segundos: int) -> dict:
+    dominio = host.lower()
+    limite = agora - segundos
+    pedidos = [t for t in _log_pedidos.get(dominio, []) if t >= limite]
+    erros = [t for t in _log_erros.get(dominio, []) if t >= limite]
+    todos = _log_pedidos.get(dominio, [])
+    return {
+        "requisicoes1min": len(pedidos),
+        "erros1min": len(erros),
+        "ultimaRequisicao": int(max(todos)) if todos else None,
+    }
+
+
 def servicos(glob: dict[str, str]) -> list[dict]:
     edge_porta = int(glob.get("EDGE_HTTP_PORT") or 8080)
     pg_porta = int(glob.get("PG_PORT") or 5432)
     redis_porta = int(glob.get("REDIS_PORT") or 6379)
 
     lista: list[dict] = []
+    _ler_novos_pedidos()
+    agora_epoch = time.time()
+
+    # metadados dos projetos primeiro, para calcular uso (processos + log) em bloco
+    metas_apps: list[dict[str, str]] = []
+    if APPS_DIR.is_dir():
+        for pasta in sorted(APPS_DIR.iterdir()):
+            if not pasta.is_dir():
+                continue
+            meta = ler_env(pasta / "meta.env")
+            if not meta:
+                continue
+            metas_apps.append(
+                {
+                    "dir": pasta.name,
+                    "nome": meta.get("NOME") or pasta.name,
+                    "tipo": meta.get("TIPO") or "?",
+                    "porta": meta.get("PORT") or "",
+                    "dominio": meta.get("DOMAIN") or "",
+                    "alias": meta.get("ALIAS") or "",
+                    "habilitado": meta.get("ENABLED", "1"),
+                }
+            )
+    uso_apps = _uso_projetos(metas_apps)
 
     def pid_estado(arquivo: Path) -> tuple[int | None, bool]:
         pid = ler_pid(STATE_DIR / arquivo)
@@ -378,41 +633,44 @@ def servicos(glob: dict[str, str]) -> list[dict]:
     )
 
     # Projetos do kit (lê só os campos seguros do meta.env — nunca senha).
-    if APPS_DIR.is_dir():
-        for pasta in sorted(APPS_DIR.iterdir()):
-            if not pasta.is_dir():
-                continue
-            meta = ler_env(pasta / "meta.env")
-            if not meta:
-                continue
-            nome = meta.get("NOME") or pasta.name
-            tipo = meta.get("TIPO") or "?"
-            porta_txt = meta.get("PORT") or ""
-            porta = int(porta_txt) if porta_txt.isdigit() else None
-            dominio = meta.get("DOMAIN") or ""
-            if tipo == "static":
-                estado, ms = "estatico", None
+    for meta in metas_apps:
+        nome = meta["nome"]
+        tipo = meta["tipo"]
+        porta = int(meta["porta"]) if meta["porta"].isdigit() else None
+        dominio = meta["dominio"]
+        if tipo == "static":
+            estado, ms = "estatico", None
+        else:
+            _, vivo = pid_estado(Path(f"{meta['dir']}.pid"))
+            ms = health_ms(porta) if vivo else None
+            if vivo and ms is not None:
+                estado = "up"
+            elif vivo:
+                estado = "sem-resposta"
             else:
-                pid, vivo = pid_estado(Path(f"{pasta.name}.pid"))
-                ms = porta_ms(porta) if vivo else None
-                if vivo and ms is not None:
-                    estado = "up"
-                elif vivo:
-                    estado = "sem-resposta"
-                else:
-                    estado = "down"
-            lista.append(
-                {
-                    "nome": nome,
-                    "grupo": "app",
-                    "tipo": tipo,
-                    "porta": porta,
-                    "dominio": dominio,
-                    "estado": estado,
-                    "respostaMs": ms,
-                    "habilitado": meta.get("ENABLED", "1") == "1",
-                }
-            )
+                estado = "down"
+        uso = uso_apps.get(nome, {"cpu": 0.0, "memMb": 0.0, "processos": 0})
+        req = _janela(dominio, agora_epoch, 60) if dominio else {
+            "requisicoes1min": 0,
+            "erros1min": 0,
+            "ultimaRequisicao": None,
+        }
+        lista.append(
+            {
+                "nome": nome,
+                "grupo": "app",
+                "tipo": tipo,
+                "porta": porta,
+                "dominio": dominio,
+                "estado": estado,
+                "respostaMs": ms,
+                "habilitado": meta["habilitado"] == "1",
+                "cpu": uso["cpu"],
+                "memMb": uso["memMb"],
+                "processos": uso["processos"],
+                **req,
+            }
+        )
     return lista
 
 
@@ -449,9 +707,19 @@ def versao_pagina() -> str:
         return ""
 
 
+# Horário de Brasília: o Android do Fold fica em GMT (TZ vazio no Termux) e o
+# Brasil não tem mais horário de verão desde 2019 — UTC-3 fixo é exato.
+FUSO_BR = -3 * 3600
+
+
+def agora_br() -> time.struct_time:
+    return time.gmtime(time.time() + FUSO_BR)
+
+
 def coletar() -> dict:
-    agora = time.localtime()
+    agora = agora_br()
     glob = ler_env(VPS_HOME / "etc" / "global.env")
+    lista_nucleos = nucleos()
     return {
         "epoch": int(time.time()),
         "pagina": versao_pagina(),
@@ -459,10 +727,11 @@ def coletar() -> dict:
             "hora": time.strftime("%H:%M", agora),
             "data": time.strftime("%d/%m/%Y", agora),
             "diaSemana": DIAS[agora.tm_wday],
+            "fuso": "America/Sao_Paulo (UTC-3)",
         },
         "sistema": sistema(),
         "bateria": bateria(),
-        "cpu": {"uso": uso_cpu(), "frequencias": frequencias()},
+        "cpu": {"uso": uso_cpu(lista_nucleos), "nucleos": lista_nucleos},
         "memoria": memoria(),
         "armazenamento": armazenamento(),
         "temperaturas": temperaturas(),

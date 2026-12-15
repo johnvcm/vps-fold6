@@ -561,7 +561,8 @@ gen_caddyfile() {
 			roll_size 10mb
 			roll_keep 3
 		}
-		format console
+		# json: o painel (vpsctl tela) lê o log de acesso para contar uso por projeto
+		format json
 	}
 }
 
@@ -569,6 +570,8 @@ gen_caddyfile() {
 # O mesmo conjunto é usado nos dois porque o modo sem domínio (Funnel) aponta
 # direto para a porta do projeto, e o modo direto/LAN usa estes caminhos.
 (rotas) {
+	# acesso em JSON no log padrão (caddy-access.log): o painel conta requisições por Host
+	log
 	encode zstd gzip
 
 	# health check local (usado por: vpsctl doctor)
