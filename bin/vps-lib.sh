@@ -583,6 +583,7 @@ gen_caddyfile() {
 	handle @tela {
 		root * $TELA_DIR
 		rewrite * /index.html
+		header Cache-Control "no-store"
 		file_server
 	}
 	@tela_stats path /__vps/stats.json
