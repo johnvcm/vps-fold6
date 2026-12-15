@@ -343,11 +343,14 @@ vpsctl doctor                 # diagnóstico
 
 ### Painel OLED na tela do Fold
 
-Na tela interna (OLED) dá para deixar o Fold mostrando o estado do servidor:
-relógio, bateria (carga, temperatura, tomada), uso de CPU com as frequências
-dos 4 clusters, temperaturas (CPU/GPU/memória/bateria), memória,
-armazenamento, serviços (borda, projetos, latência), backup e os processos que
-mais usam memória.
+Na tela (OLED) dá para deixar o Fold mostrando o estado do servidor: relógio
+em **horário de Brasília**, bateria (carga, temperatura, tomada), processador
+com uso e frequência dos **8 núcleos**, temperaturas (CPU/GPU/memória/bateria),
+memória, armazenamento, **projetos ordenados pelo uso** (requisições no último
+minuto, CPU e memória de cada container, latência do `/api/health`), serviços
+de base, backup e os processos do servidor que mais usam memória. O layout
+ocupa a tela inteira sem rolar, da tela de capa (com faixa reservada para o
+furo da câmera) ao Fold aberto (retrato e paisagem).
 
 ```bash
 vpsctl tela            # liga o coletor e abre o painel no navegador do Fold
@@ -369,6 +372,12 @@ vpsctl tela parar      # desliga (o runner não sobe mais sozinho)
   com o servidor após um reboot. Para desligar de vez: `vpsctl tela parar`.
 - A bateria vem do `termux-battery-status` (app Termux:API); sem ele, o resto
   do painel continua funcionando.
+- **Uso por projeto:** as requisições vêm do log de acesso do Caddy (JSON,
+  contadas por `Host` no último minuto); CPU e memória vêm dos processos da
+  árvore do proot de cada container; a latência vem de `GET /api/health` (cai
+  para TCP se o projeto não tiver a rota). Por isso publique com
+  `vpsctl expose` e exponha `/api/health`: o contrato para quem cria projetos
+  está em `docs/AGENTES.md` ("Fazer o projeto aparecer certo no painel OLED").
 
 ### Segredos
 

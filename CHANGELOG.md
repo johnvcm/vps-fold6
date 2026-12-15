@@ -4,6 +4,30 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) ·
 versionamento semântico. Cada tag `vX.Y.Z` corresponde a um estado que rodou no
 aparelho.
 
+## [1.5.0] — 2026-12-15
+
+### Adicionado
+
+- **Painel OLED v2 (`vpsctl tela`)**, redesenhado para usar a tela toda:
+  - relógio em **horário de Brasília** (o aparelho está em GMT — o relógio
+    usava a hora errada);
+  - **uso e frequência dos 8 núcleos** (lidos do `cpuidle` de cada núcleo, já
+    que o `top` do Android não mostra por núcleo) e uso total;
+  - **projetos ordenados pelo uso**: requisições no último minuto (log de
+    acesso do Caddy em JSON, por `Host`), CPU instantânea e memória por
+    container (árvore do proot), latência do `GET /api/health` (fallback TCP);
+  - temperatura, memória, armazenamento, backup, serviços de base e processos
+    do servidor;
+  - layout de altura fixa (`100dvh`) sem rolagem: tela de capa 360×780 a
+    412×968 (com faixa segura no topo para o furo da câmera) e Fold aberto
+    673×841 / 841×673, sem cortes nem overflow;
+  - processos do Android (`com.termux*`) fora da lista.
+- Caddy: `log` nas rotas e `format json` no log de acesso — necessário para
+  contar requisições por projeto.
+- `docs/AGENTES.md`: contrato de uso dos projetos (publicar com
+  `vpsctl expose`, expor `GET /api/health` → 200 rápido, rodar dentro do
+  container sem daemonizar).
+
 ## [1.4.1] — 2026-12-15
 
 ### Adicionado
