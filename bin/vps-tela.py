@@ -439,11 +439,22 @@ def backup() -> dict:
     }
 
 
+def versao_pagina() -> str:
+    """Identidade da página instalada (mtime + tamanho): muda a cada deploy do HTML.
+    O painel aberto compara com a que carregou e se recarrega sozinho quando difere."""
+    try:
+        st = (TELA_DIR / "index.html").stat()
+        return f"{st.st_mtime_ns}-{st.st_size}"
+    except OSError:
+        return ""
+
+
 def coletar() -> dict:
     agora = time.localtime()
     glob = ler_env(VPS_HOME / "etc" / "global.env")
     return {
         "epoch": int(time.time()),
+        "pagina": versao_pagina(),
         "relogio": {
             "hora": time.strftime("%H:%M", agora),
             "data": time.strftime("%d/%m/%Y", agora),

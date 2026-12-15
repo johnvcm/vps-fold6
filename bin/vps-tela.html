@@ -269,6 +269,7 @@
   var ultimoDados = null;
   var ultimoRecebido = 0;
   var wakeLock = null;
+  var paginaCarregada = null;
 
   function num(v, casas) {
     if (v === null || v === undefined || isNaN(v)) return "—";
@@ -301,6 +302,11 @@
 
   // ---------------------------------------------------------------- pintar
   function pintar(d) {
+    // Página nova no servidor (deploy do HTML): recarrega sozinha para pegar o layout novo.
+    if (d.pagina) {
+      if (paginaCarregada === null) paginaCarregada = d.pagina;
+      else if (d.pagina !== paginaCarregada) { location.reload(); return; }
+    }
     ultimoDados = d;
     ultimoRecebido = Date.now();
 
@@ -468,26 +474,62 @@
     $("pontoTela").className = "ponto " + (ativo ? "ok" : "warn");
     $("telaEstado").textContent = ativo ? "tela acesa" : "tela normal";
   }
+  var CHAVE_ACORDADO = "painel-acordado";
+
   function pedirTela() {
-    if (!("wakeLock" in navigator)) { pontoTela(); return; }
-    navigator.wakeLock.request("screen").then(function (lock) {
+    if (!("wakeLock" in navigator)) { pontoTela(); return Promise.reject(new Error("sem wakeLock")); }
+    return navigator.wakeLock.request("screen").then(function (lock) {
       wakeLock = lock;
       pontoTela();
       lock.addEventListener("release", function () { wakeLock = null; pontoTela(); });
-    }).catch(function () { pontoTela(); });
+      return lock;
+    }).catch(function (erro) { pontoTela(); throw erro; });
   }
-  document.addEventListener("visibilitychange", function () {
-    if (!document.hidden && !$("inicio").classList.contains("some")) return;
-    if (!document.hidden && !wakeLock && $("inicio").classList.contains("some")) pedirTela();
-  });
-
-  $("acender").addEventListener("click", function () {
-    $("inicio").classList.add("some");
+  function pedirTelaCheia() {
     var raiz = document.documentElement;
-    if (raiz.requestFullscreen) raiz.requestFullscreen().catch(function () {});
-    pedirTela();
+    if (raiz.requestFullscreen && !document.fullscreenElement) {
+      raiz.requestFullscreen().catch(function () {});
+    }
+  }
+  function acordar() {
+    try { localStorage.setItem(CHAVE_ACORDADO, "1"); } catch (e) {}
+    $("inicio").classList.add("some");
+    pedirTelaCheia();
+    pedirTela().catch(function () {});
+  }
+
+  // Devolve o wake lock quando a aba volta a ficar visível (troca de app, tela
+  // que apagou e foi reacesa).
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && $("inicio").classList.contains("some") && !wakeLock) {
+      pedirTela().catch(function () {});
+    }
   });
+  // Rede de segurança: se o lock sumir sem a aba sair de vista, tenta de novo.
+  setInterval(function () {
+    if (!document.hidden && $("inicio").classList.contains("some") && !wakeLock) {
+      pedirTela().catch(function () {});
+    }
+  }, 20000);
+
+  $("acender").addEventListener("click", acordar);
   pontoTela();
+
+  // Recarregou sozinho (deploy do HTML) ou o navegador reabriu: se já estava
+  // aceso, não mostra a abertura de novo; tenta o wake lock direto e devolve
+  // tela cheia no próximo toque (fullscreen exige gesto da pessoa).
+  var jaAcordado = false;
+  try { jaAcordado = localStorage.getItem(CHAVE_ACORDADO) === "1"; } catch (e) {}
+  if (jaAcordado) {
+    $("inicio").classList.add("some");
+    pedirTela().catch(function () {
+      // O navegador recusou sem gesto: pede um toque em vez de deixar a tela apagar.
+      $("inicio").classList.remove("some");
+    });
+    document.addEventListener("pointerdown", function () {
+      if ($("inicio").classList.contains("some")) pedirTelaCheia();
+    });
+  }
 
   // cursor some quando ninguém mexe (útil em tela touch com mouse)
   var timerCursor;

@@ -4,6 +4,22 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) ·
 versionamento semântico. Cada tag `vX.Y.Z` corresponde a um estado que rodou no
 aparelho.
 
+## [1.4.1] — 2026-12-15
+
+### Adicionado
+
+- **Painel OLED se atualiza sozinho por completo**: além dos dados (a cada 2 s),
+  o coletor agora informa em `stats.json` a identidade da página instalada
+  (`pagina`: mtime + tamanho de `index.html`). A aba aberta compara com a versão
+  que carregou e se recarrega quando o HTML mudar num novo deploy (com
+  `Cache-Control: no-store` na página para o reload trazer o arquivo novo).
+- **Wake lock sobrevive ao reload**: o estado "acordado" fica em
+  `localStorage`; ao recarregar, o painel não mostra a abertura de novo e pede
+  o *wake lock* direto (se o navegador recusar sem toque, volta a abertura para
+  a tela não apagar em silêncio). O primeiro toque devolve a tela cheia e, se o
+  lock sumir com a aba visível, ele é re-pedido (ao voltar a ficar visível e a
+  cada 20 s).
+
 ## [1.4.0] — 2026-12-15
 
 ### Adicionado
