@@ -582,10 +582,20 @@ gen_caddyfile() {
 
 	# painel OLED local (vpsctl tela): página e stats.json gerados pelo coletor.
 	# Só existe no :8080/:8443 (localhost, LAN e tailnet) — não é rota de domínio.
-	@tela path /__vps/tela /__vps/tela/
-	handle @tela {
+	@tela_redir path /__vps/tela
+	handle @tela_redir {
+		redir * /__vps/tela/ 308
+	}
+	@tela_manifest path /__vps/tela/manifest.webmanifest
+	handle @tela_manifest {
 		root * $TELA_DIR
-		rewrite * /index.html
+		rewrite * /manifest.webmanifest
+		header Content-Type "application/manifest+json; charset=utf-8"
+		header Cache-Control "no-store"
+		file_server
+	}
+	handle_path /__vps/tela/* {
+		root * $TELA_DIR
 		header Cache-Control "no-store"
 		file_server
 	}

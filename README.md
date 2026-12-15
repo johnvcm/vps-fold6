@@ -363,7 +363,13 @@ vpsctl tela parar      # desliga (o runner não sobe mais sozinho)
   existem no `:8080` local.
 - A página usa preto puro (OLED apaga os pixels). Ao tocar em **Acender**, ela
   entra em tela cheia e pede *wake lock* ao navegador para a tela não apagar
-  enquanto o painel está aberto.
+  enquanto o painel está aberto. Se a tela cheia cair (o Chrome exige um
+  gesto), toque em qualquer lugar do painel ou no botão **Tela cheia** no
+  rodapé.
+- Para abrir já **sem nenhuma barra do Chrome**, use o menu do Chrome →
+  *Adicionar à tela inicial*: o painel tem manifest PWA (`display: fullscreen`)
+  e ícones gerados pelo coletor em `~/vps/tela/`; o atalho abre direto em tela
+  cheia.
 - O coletor (`bin/vps-tela.py`) grava `~/vps/tela/stats.json` a cada 2 s; o
   Caddy serve a página e o JSON em `/__vps/tela/` e `/__vps/stats.json`. O
   layout se adapta: 4 colunas no Fold aberto (retrato ou paisagem) e 2 colunas
