@@ -18,7 +18,7 @@ Internet
         │
         ├─ postgres :5432 + redis :6379   native in Termux (1 database per project)
         │
-        ├─ vps-sma/      Debian 12 + Python 3.12 + Supervisor
+        ├─ vps-myapp/    Debian 12 + Python 3.12 + Supervisor
         ├─ vps-api/      Debian 12 + Node 22 + Supervisor
         ├─ vps-n8n/      Docker image n8nio/n8n (the image's own entrypoint)
         └─ vps-site/     static, served by Caddy
@@ -142,14 +142,14 @@ vpsctl edge        # caddy up, tunnel "not configured" (normal)
 
 ## Part 4 — first project
 
-### Python (e.g. SMA-LAI)
+### Python
 
 ```bash
-vpsctl new sma --tipo python --repo https://github.com/youruser/sma.git
+vpsctl new myapp --tipo python --repo https://github.com/youruser/myapp.git
 ```
 
-This downloads the `debian:12` image and creates an isolated container named `vps-sma`
-(in `$PREFIX/var/lib/proot-distro/containers/vps-sma/`), with:
+This downloads the `debian:12` image and creates an isolated container named `vps-myapp`
+(in `$PREFIX/var/lib/proot-distro/containers/vps-myapp/`), with:
 
 - Python 3.12 + `uv`
 - Postgres and Redis **native in Termux** (shared), with a database and user
@@ -171,9 +171,9 @@ first line. Then just replace the file and run `vpsctl deploy`.
 Adjust what the app needs:
 
 ```bash
-vpsctl env sma      # edits /srv/app.env: BUILD_CMD, START_CMD, variables
-vpsctl deploy sma   # runs build and restarts
-vpsctl logs sma -f
+vpsctl env myapp    # edits /srv/app.env: BUILD_CMD, START_CMD, variables
+vpsctl deploy myapp # runs build and restarts
+vpsctl logs myapp -f
 ```
 
 ### Node
@@ -251,7 +251,7 @@ ssh -p 8022 -L 5433:127.0.0.1:5432 u0_aXXX@100.x.y.z
 ### Public **with no account at all** (Cloudflare quick tunnel)
 
 ```bash
-vpsctl rapido sma        # opens a tunnel and prints the URL
+vpsctl rapido myapp      # opens a tunnel and prints the URL
 vpsctl rapido            # shows the current URL
 vpsctl rapido off        # shuts it down
 ```
@@ -274,20 +274,20 @@ Needs a free Tailscale account, nothing more.
 vpsctl edge tailscale          # starts tailscaled and prints the login link
 # open the link in a browser and sign in (creates the account on the spot, no card)
 
-vpsctl publico sma /sma        # publishes https://<host>.ts.net/sma
+vpsctl publico myapp /myapp    # publishes https://<host>.ts.net/myapp
 vpsctl publico api /api
 vpsctl publico                 # lists the URLs
-vpsctl privado sma             # takes it offline
+vpsctl privado myapp           # takes it offline
 ```
 
 The first time, Tailscale asks to **enable Funnel on the tailnet** — the command
 itself prints the link (`login.tailscale.com/f/funnel?node=...`). One click.
 
-What you gain: a **fixed** URL (`https://fold6.your-id.ts.net/sma`), valid HTTPS,
+What you gain: a **fixed** URL (`https://fold6.your-id.ts.net/myapp`), valid HTTPS,
 accessible from anywhere. What you **don't** gain: a subdomain per project —
 so each app lives under a path.
 
-**The prefix is stripped.** `https://host/sma/anything` reaches the app as
+**The prefix is stripped.** `https://host/myapp/anything` reaches the app as
 `/anything`. That's Funnel behavior and it's what you want (the framework
 still thinks it's at the root). The consequence is that each project needs
 its own port — which is already true for `--tipo node|python|--imagem`, and for
@@ -306,7 +306,7 @@ documents):
 
 ### Public with your own domain (Cloudflare Tunnel) — 2 modes
 
-If one day you want `sma.example.com` (a subdomain per app, no Funnel bandwidth
+If one day you want `myapp.example.com` (a subdomain per app, no Funnel bandwidth
 limit), the kit is ready — all you need is a domain on Cloudflare.
 
 > Validated on the phone: local mode (`vpsctl edge setup --local`) works end
@@ -328,7 +328,7 @@ limit), the kit is ready — all you need is a domain on Cloudflare.
 
 ```bash
 vpsctl edge setup --local      # opens Cloudflare login
-vpsctl expose sma sma.example.com
+vpsctl expose myapp myapp.example.com
 vpsctl expose api api.example.com
 ```
 
@@ -367,8 +367,9 @@ vpsctl tela parar      # turns it off (the runner no longer starts it on its own
 ```
 
 - Local address: `http://127.0.0.1:8080/__vps/tela/` (also via the tailnet IP,
-  on the same port; LAN is blocked by the `remote_ip` guard). It isn't
-  published to the internet: `/__vps/*` routes only exist on local `:8080`.
+  on the same port; LAN is blocked by the `remote_ip` guard). By default it is
+  not published to the internet; to check it from outside home, see
+  [Public status page](#public-status-page-outside-home) below.
 - The page uses pure black (OLED turns pixels off). When you tap **Light up**, it
   enters fullscreen and asks the browser for a *wake lock* so the screen doesn't turn off
   while the dashboard is open. If fullscreen drops (Chrome requires a
@@ -392,6 +393,37 @@ vpsctl tela parar      # turns it off (the runner no longer starts it on its own
   back to TCP if the project doesn't have the route). So publish with
   `vpsctl expose` and expose `/api/health`: the contract for project creators
   is in `docs/AGENTES.md` ("Making the project show up correctly in the OLED dashboard").
+
+#### Public status page (outside home)
+
+To check the server from anywhere, publish the same dashboard on a tunnel
+hostname protected by a single **access code**:
+
+```bash
+vpsctl tela publicar vps-fold.example.com   # code + DNS CNAME + tunnel route
+vpsctl tela acesso                             # shows the URL and the code again
+vpsctl tela publicar vps-fold.example.com --novo-codigo   # rotates the code
+vpsctl tela publicar off                       # disables the public hostname
+```
+
+- The public address is `https://<domain>/` and shows a login page that asks
+  only for the **access code** (24 characters, generated on the phone and
+  saved in `~/vps/etc/tela.code`, chmod 600).
+- After the correct code, the browser gets an HttpOnly cookie whose value is
+  an HMAC derived from the code — not the code itself — valid for a sliding
+  180 days: every time the dashboard opens, the expiry moves 180 days forward,
+  so you only type the code again on a new browser/device, after clearing
+  cookies, or after rotating the code (or using `--novo-codigo`). Wrong
+  attempts are limited to 8 per 10 minutes per IP. Log out at
+  `https://<domain>/__vps/logout`. The form uses `autocomplete="current-password"`
+  (with a hidden username `fold`), so browser/password-manager autofill saves
+  and fills the code if a browser clears cookies. Login attempts and dashboard
+  opens are logged (event + IP, never the code) in `~/vps/logs/tela-auth.log`.
+- The auth server is part of the collector (`bin/vps-tela.py`) and listens
+  only on `127.0.0.1:8081` (`TELA_PORT`); only the Cloudflare Tunnel exposes it
+  (`TELA_DOMAIN` in `global.env`). LAN devices still get 403.
+- The code lives only in `~/vps/etc/tela.code` (0600), never in `global.env`
+  or the repository.
 
 ### Secrets
 

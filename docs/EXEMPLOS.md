@@ -4,30 +4,30 @@ Ready-made recipes. Each assumes the kit is installed and `vpsctl doctor` is gre
 
 ---
 
-## 1. SMA-LAI (Python + FastAPI + SSE)
+## 1. Python API + SSE (FastAPI)
 
-The most complete case: a Python process that loads a 17 MB CSV and builds an in-memory BM25 index (~1.5–2.5 GB RSS), with streaming responses.
+A common case: a Python process that loads a CSV dataset and builds an in-memory index (high RSS, ~1–2 GB), with streaming responses.
 
 ```bash
-vpsctl new sma --tipo python --repo https://github.com/you/sma-project.git
+vpsctl new search --tipo python --repo https://github.com/you/search-project.git
 ```
 
-Adjustments in `vpsctl env sma`:
+Adjustments in `vpsctl env search`:
 
 ```bash
 PORT=9001
 BUILD_CMD=uv sync --extra api
-START_CMD=uv run uvicorn sma_lai.api:app --host 127.0.0.1 --port $PORT --proxy-headers --timeout-keep-alive 75
-ANTHROPIC_API_KEY=sk-ant-...
-SMA_BASE=/srv/data/pedidos_ies_anonimizados.csv.xz
+START_CMD=uv run uvicorn search_api.main:app --host 127.0.0.1 --port $PORT --proxy-headers --timeout-keep-alive 75
+PROVIDER_API_KEY=your-key-here
+DATA_FILE=/srv/data/corpus.csv.xz
 ```
 
 Put the dataset (not versioned in git) in place and deploy:
 
 ```bash
-vpsctl cp sma ~/storage/downloads/pedidos_ies_anonimizados.csv.xz /srv/data/
-vpsctl deploy sma
-vpsctl logs sma -f
+vpsctl cp search ~/storage/downloads/corpus.csv.xz /srv/data/
+vpsctl deploy search
+vpsctl logs search -f
 ```
 
 > `vpsctl cp` uses `proot-distro copy`: copies from Termux into the container.
@@ -37,9 +37,9 @@ vpsctl logs sma -f
 Frontend: if the API already serves the static build, nothing else is needed. If you prefer to separate them:
 
 ```bash
-vpsctl new sma-site --tipo static
-# copy web/dist to ~/vps/apps/sma-site/site/
-vpsctl expose sma-site sma.example.com
+vpsctl new search-web --tipo static
+# copy web/dist to ~/vps/apps/search-web/site/
+vpsctl expose search-web search.example.com
 ```
 
 Specific cautions:

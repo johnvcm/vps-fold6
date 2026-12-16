@@ -35,7 +35,7 @@ rootfs. It is used in two ways:
 
 ```bash
 # 1. distro image + provisioning (the kit installs runtime, database...)
-proot-distro install debian:12 --name vps-sma
+proot-distro install debian:12 --name vps-myapp
 
 # 2. ready-made application image, run as the author intended
 proot-distro install n8nio/n8n:latest --name vps-n8n

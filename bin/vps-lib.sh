@@ -63,6 +63,10 @@ load_global() {
   # expose the same app under a second name (e.g.: auth.domain -> app port)
   # without going through Caddy by path.
   : "${EXTRA_HOSTS:=}"
+  # Public status dashboard: hostname exposed by the tunnel and the loopback
+  # port where vps-tela.py serves the code-protected page + stats.json.
+  : "${TELA_DOMAIN:=}"
+  : "${TELA_PORT:=8081}"
   # Where to store the recovery copy (repository password + instructions).
   # Stays OUTSIDE the restic repository, in its own directory.
   : "${BACKUP_RECOVERY_REMOTE:=}"
@@ -74,7 +78,7 @@ load_global() {
          EDGE_TLS_HOST EDGE_TLS_CERT EDGE_TLS_KEY \
          BACKUP_HORA BACKUP_DIAS RESTIC_REPOSITORY \
          RESTIC_KEEP_DAILY RESTIC_KEEP_WEEKLY RESTIC_KEEP_MONTHLY \
-         BACKUP_RECOVERY_REMOTE EXTRA_HOSTS
+         BACKUP_RECOVERY_REMOTE EXTRA_HOSTS TELA_DOMAIN TELA_PORT
 }
 
 # ------------------------------------------------------------------ native databases
@@ -740,6 +744,13 @@ gen_tunnel_config() {
       echo "      connectTimeout: 30s"
       echo "      disableChunkedEncoding: false"
     done
+    # public status dashboard: tunnel -> the loopback auth server in vps-tela.py
+    if [ -n "${TELA_DOMAIN:-}" ]; then
+      echo "  - hostname: $TELA_DOMAIN"
+      echo "    service: http://127.0.0.1:${TELA_PORT:-8081}"
+      echo "    originRequest:"
+      echo "      connectTimeout: 30s"
+    fi
     # extra hosts: "auth.domain=9004" -> straight to the app port
     for par in ${EXTRA_HOSTS:-}; do
       local host=${par%%=*} porta=${par##*=}
@@ -792,7 +803,7 @@ tela_start() {
   [ -f "$VPS_HOME/bin/vps-tela.html" ] && cp "$VPS_HOME/bin/vps-tela.html" "$TELA_DIR/index.html"
   pid_alive "$STATE_DIR/tela.pid" && return 0
   command -v python3 >/dev/null 2>&1 || { warn "python3 missing (pkg install python)"; return 1; }
-  setsid nohup python3 "$VPS_HOME/bin/vps-tela.py" >> "$LOG_DIR/tela.log" 2>&1 </dev/null &
+  TELA_PORT="${TELA_PORT:-8081}" setsid nohup python3 "$VPS_HOME/bin/vps-tela.py" >> "$LOG_DIR/tela.log" 2>&1 </dev/null &
   echo $! > "$STATE_DIR/tela.pid"
   sleep 1
   if ! pid_alive "$STATE_DIR/tela.pid"; then
@@ -805,10 +816,43 @@ tela_stop() {
   stop_pidfile "$STATE_DIR/tela.pid"
 }
 
+# cloudflared runs as a child of proot: killing only the wrapper pid in the
+# state file leaves the real cloudflared alive and connected (orphan), and a
+# new start then adds a second connector with an old config. Kill them all.
+_kill_tunnel_procs() {
+  local sinal=$1 pid linha
+  while read -r pid linha; do
+    [ -n "$pid" ] || continue
+    case "$linha" in
+      *"$CF_BIN"*"tunnel"*"--config"*)
+        case "$linha" in
+          *bash*|*grep*) continue ;;
+        esac
+        kill "-$sinal" "$pid" 2>/dev/null || true
+        ;;
+    esac
+  done < <(ps -A -o pid,args 2>/dev/null | tail -n +2)
+  return 0
+}
+
+stop_tunnel() {
+  stop_pidfile "$STATE_DIR/cloudflared.pid"
+  _kill_tunnel_procs TERM
+  local _i
+  for _i in 1 2 3 4 5 6; do
+    ps -A -o args 2>/dev/null | grep -F "$CF_BIN tunnel" | grep -v grep >/dev/null || return 0
+    sleep 0.5
+  done
+  _kill_tunnel_procs KILL
+  return 0
+}
+
 start_tunnel() {
   pid_alive "$STATE_DIR/cloudflared.pid" && return 0
   [ -x "$CF_BIN" ] || { warn "cloudflared not installed"; return 1; }
   local pid
+  _kill_tunnel_procs TERM
+  sleep 0.5
   if [ -n "$TUNNEL_TOKEN" ]; then
     # token: cloudflared itself reads TUNNEL_TOKEN, so we do not use env -u here
     pid=$(cf_bg "$LOG_DIR/cloudflared.log" tunnel --no-autoupdate run --token "$TUNNEL_TOKEN")

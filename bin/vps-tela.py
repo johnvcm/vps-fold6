@@ -11,6 +11,9 @@ Nothing here leaves to the internet: /__vps/* routes only exist on the local :80
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import html
 import json
 import os
 import re
@@ -18,8 +21,11 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
+import urllib.parse
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 VPS_HOME = Path(os.environ.get("VPS_HOME") or (Path.home() / "vps")).resolve()
@@ -27,6 +33,15 @@ TELA_DIR = VPS_HOME / "tela"
 STATE_DIR = VPS_HOME / "state"
 APPS_DIR = VPS_HOME / "apps"
 INTERVALO = 2.0
+# Public status server: the tunnel maps the status hostname straight to this
+# loopback port; it only starts when ~/vps/etc/tela.code exists.
+TELA_PORT = int(os.environ.get("TELA_PORT") or 8081)
+CODE_FILE = VPS_HOME / "etc" / "tela.code"
+AUTH_LOG = VPS_HOME / "logs" / "tela-auth.log"
+COOKIE_NAME = "fold_dashboard"
+COOKIE_MAX_AGE = 180 * 24 * 3600
+MAX_FAILURES = 8
+FAILURE_WINDOW = 600.0
 
 DIAS = [
     "Monday",
@@ -822,6 +837,286 @@ def garantir_pwa() -> None:
         pass
 
 
+
+# ---------------------------------------------------------------- public status server
+# The OLED dashboard also lives on a public hostname (e.g. status.example.com),
+# behind a single generated access code instead of Basic Auth:
+#  - GET / shows a login page (code only);
+#  - POST /login checks the code (constant-time, 8 tries / 10 min per IP) and
+#    sets an HttpOnly cookie whose value is an HMAC derived from the code
+#    (changing the code invalidates every session);
+#  - authenticated requests get the dashboard files and /__vps/stats.json.
+# The server binds 127.0.0.1 only; the Cloudflare Tunnel is what exposes it.
+
+_falhas: dict[str, list[float]] = {}
+_falhas_lock = threading.Lock()
+
+
+def registrar_acesso(evento: str, ip: str = "", detalhe: str = "") -> None:
+    """Append-only log (no secrets) to diagnose repeated logins: event, ip, detail."""
+    try:
+        AUTH_LOG.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if AUTH_LOG.stat().st_size > 500_000:
+                AUTH_LOG.replace(AUTH_LOG.with_suffix(".log.1"))
+        except OSError:
+            pass
+        linha = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {evento} ip={ip or '-'} {detalhe}".rstrip()
+        with AUTH_LOG.open("a", encoding="utf-8") as arquivo:
+            arquivo.write(linha + "\n")
+    except OSError:
+        pass
+
+MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".webmanifest": "application/manifest+json; charset=utf-8",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+}
+
+
+def codigo_normalizado(valor: str) -> str:
+    return re.sub(r"[\s-]+", "", valor or "").upper()
+
+
+def codigo_atual() -> str:
+    try:
+        return CODE_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def token_sessao(codigo: str) -> str:
+    chave = codigo_normalizado(codigo).encode("utf-8")
+    return hmac.new(chave, b"fold-dashboard-session-v1", hashlib.sha256).hexdigest()
+
+
+def pagina_login(erro: str = "") -> bytes:
+    aviso = f'<p class="erro">{html.escape(erro)}</p>' if erro else ""
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<title>Fold Dashboard · Login</title>
+<style>
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; min-height: 100vh; display: grid; place-items: center; background: #000; color: #f5efea;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px; }}
+  main {{ width: 100%; max-width: 360px; }}
+  .eyebrow {{ color: #ffb454; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; font-weight: 600; }}
+  h1 {{ margin: 10px 0 6px; font-size: 30px; letter-spacing: -0.03em; line-height: 1.1; }}
+  p {{ margin: 0 0 22px; color: #9a909c; font-size: 14px; line-height: 1.5; }}
+  label {{ display: block; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #625969;
+    font-weight: 600; margin-bottom: 8px; }}
+  input {{ width: 100%; height: 52px; border-radius: 14px; border: 1px solid #2a232f; background: #0b0a0d;
+    color: #f5efea; font: inherit; font-size: 17px; letter-spacing: .06em; padding: 0 14px; outline: none; }}
+  input:focus {{ border-color: #ffb454; }}
+  .oculto {{ position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }}
+  button {{ width: 100%; height: 50px; margin-top: 14px; border: 0; border-radius: 999px; background: #ffb454;
+    color: #1a0f02; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }}
+  button:active {{ opacity: .85; }}
+  .erro {{ margin: 14px 0 0; padding: 10px 12px; border-radius: 10px; background: #2a1b21; color: #ff6f8f;
+    font-size: 13px; }}
+  .dica {{ margin-top: 18px; color: #625969; font-size: 12px; }}
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">Fold Dashboard</div>
+  <h1>Server stats</h1>
+  <p>Enter the access code to open the dashboard. This browser stays signed in for 180 days.</p>
+  <form method="post" action="/login">
+    <input class="oculto" name="username" type="text" value="fold" autocomplete="username" tabindex="-1" aria-hidden="true">
+    <label for="code">Access code</label>
+    <input id="code" name="code" type="password" autocomplete="current-password" autocapitalize="characters"
+           spellcheck="false" autofocus required placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX">
+    <button type="submit">Enter</button>
+  </form>
+  {aviso}
+  <p class="dica">The code is stored on the server in <code>~/vps/etc/tela.code</code>. Run <code>vpsctl tela acesso</code> there to see it again.</p>
+</main>
+</body>
+</html>""".encode("utf-8")
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server_version = "FoldDashboard/1.0"
+
+    def log_message(self, _fmt: str, *_args: object) -> None:
+        # Keep the log quiet: only failures matter, and they go to stderr below.
+        return
+
+    def _ip(self) -> str:
+        bruto = (
+            self.headers.get("CF-Connecting-Ip")
+            or self.headers.get("X-Forwarded-For")
+            or self.client_address[0]
+            or ""
+        )
+        return bruto.split(",")[0].strip()
+
+    def _https(self) -> bool:
+        return self.headers.get("X-Forwarded-Proto", "").lower() == "https"
+
+    def _autorizado(self) -> bool:
+        codigo = codigo_atual()
+        if not codigo:
+            return False
+        esperado = token_sessao(codigo)
+        bruto = self.headers.get("Cookie", "")
+        for parte in bruto.split(";"):
+            nome, _, valor = parte.strip().partition("=")
+            if nome == COOKIE_NAME:
+                return hmac.compare_digest(valor.strip(), esperado)
+        return False
+
+    def _responder(
+        self,
+        status: int,
+        corpo: bytes,
+        tipo: str = "text/html; charset=utf-8",
+        extra: dict[str, str] | None = None,
+    ) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(corpo)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        for chave, valor in (extra or {}).items():
+            self.send_header(chave, valor)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(corpo)
+
+    def _redir(self, destino: str, extra: dict[str, str] | None = None) -> None:
+        self.send_response(302)
+        self.send_header("Location", destino)
+        self.send_header("Cache-Control", "no-store")
+        for chave, valor in (extra or {}).items():
+            self.send_header(chave, valor)
+        self.end_headers()
+
+    def _cookie(self, codigo: str, max_age: int = COOKIE_MAX_AGE) -> str:
+        cookie = (
+            f"{COOKIE_NAME}={token_sessao(codigo)}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
+        )
+        if self._https():
+            cookie += "; Secure"
+        return cookie
+
+    def _arquivo(
+        self, nome: str, tipo_padrao: str | None = None, renovar_cookie: bool = False
+    ) -> None:
+        base = TELA_DIR.resolve()
+        alvo = (base / nome).resolve()
+        if alvo != base and base not in alvo.parents:
+            return self._responder(404, b"not found", "text/plain; charset=utf-8")
+        try:
+            corpo = alvo.read_bytes()
+        except OSError:
+            return self._responder(404, b"not found", "text/plain; charset=utf-8")
+        tipo = tipo_padrao or MIME.get(alvo.suffix, "application/octet-stream")
+        extra: dict[str, str] | None = None
+        if renovar_cookie:
+            # Sliding session: every dashboard load pushes the expiry 180 days forward.
+            atual = codigo_atual()
+            if atual:
+                extra = {"Set-Cookie": self._cookie(atual)}
+        return self._responder(200, corpo, tipo, extra)
+
+    def do_GET(self) -> None:  # noqa: N802 — BaseHTTPRequestHandler API
+        caminho = urllib.parse.urlsplit(self.path).path
+        if caminho == "/":
+            if self._autorizado():
+                registrar_acesso("root_ok", self._ip())
+                return self._redir("/__vps/tela/")
+            registrar_acesso("login_page", self._ip(), (self.headers.get("User-Agent") or "")[:90])
+            return self._responder(200, pagina_login())
+        if caminho == "/__vps/logout":
+            cookie = f"{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+            if self._https():
+                cookie += "; Secure"
+            return self._redir("/", {"Set-Cookie": cookie})
+        if caminho in ("/__vps/tela", "/__vps/tela/"):
+            if not self._autorizado():
+                registrar_acesso("dashboard_unauth", self._ip())
+                return self._redir("/")
+            registrar_acesso("dashboard_ok", self._ip())
+            return self._arquivo("index.html", renovar_cookie=True)
+        if caminho.startswith("/__vps/tela/"):
+            if not self._autorizado():
+                return self._responder(401, b"unauthorized", "text/plain; charset=utf-8")
+            nome = caminho[len("/__vps/tela/") :]
+            if not nome or "/" in nome or "\\" in nome or nome.startswith("."):
+                return self._responder(404, b"not found", "text/plain; charset=utf-8")
+            return self._arquivo(nome)
+        if caminho == "/__vps/stats.json":
+            if not self._autorizado():
+                return self._responder(
+                    401, b'{"error":"unauthorized"}', "application/json; charset=utf-8"
+                )
+            return self._arquivo("stats.json", "application/json; charset=utf-8")
+        return self._responder(404, b"not found", "text/plain; charset=utf-8")
+
+    def do_POST(self) -> None:  # noqa: N802 — BaseHTTPRequestHandler API
+        caminho = urllib.parse.urlsplit(self.path).path
+        if caminho != "/login":
+            return self._responder(404, b"not found", "text/plain; charset=utf-8")
+        try:
+            tamanho = min(int(self.headers.get("Content-Length") or 0), 4096)
+        except ValueError:
+            tamanho = 0
+        corpo = self.rfile.read(tamanho).decode("utf-8", errors="ignore")
+        digitado = (urllib.parse.parse_qs(corpo).get("code") or [""])[0]
+        ip = self._ip()
+        agora = time.monotonic()
+        with _falhas_lock:
+            marcas = [t for t in _falhas.get(ip, []) if agora - t < FAILURE_WINDOW]
+            _falhas[ip] = marcas
+            if len(marcas) >= MAX_FAILURES:
+                registrar_acesso("login_blocked", ip)
+                return self._responder(
+                    429, pagina_login("Too many attempts. Wait a few minutes and try again.")
+                )
+        atual = codigo_atual()
+        if not atual:
+            return self._responder(503, pagina_login("Access code is not configured on the server."))
+        if hmac.compare_digest(codigo_normalizado(digitado), codigo_normalizado(atual)):
+            with _falhas_lock:
+                _falhas.pop(ip, None)
+            registrar_acesso("login_ok", ip)
+            return self._redir("/__vps/tela/", {"Set-Cookie": self._cookie(atual)})
+        with _falhas_lock:
+            _falhas.setdefault(ip, []).append(agora)
+        registrar_acesso("login_fail", ip)
+        return self._responder(401, pagina_login("Wrong code. Check the code and try again."))
+
+
+def iniciar_servidor_publico() -> None:
+    if not codigo_atual():
+        return  # not published yet: no public listener
+    try:
+        servidor = ThreadingHTTPServer(("127.0.0.1", TELA_PORT), _Handler)
+    except OSError as erro:
+        print(
+            f"vps-tela: public port {TELA_PORT} unavailable: {erro}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return
+    servidor.daemon_threads = True
+    fio = threading.Thread(target=servidor.serve_forever, name="tela-public", daemon=True)
+    fio.start()
+    print(f"vps-tela: public dashboard on 127.0.0.1:{TELA_PORT}", flush=True)
+
+
 def principal() -> int:
     uma_vez = "--once" in sys.argv
     parar = False
@@ -833,6 +1128,8 @@ def principal() -> int:
     signal.signal(signal.SIGTERM, ao_sinal)
     signal.signal(signal.SIGINT, ao_sinal)
     garantir_pwa()
+    if not uma_vez:
+        iniciar_servidor_publico()
 
     while not parar:
         inicio = time.monotonic()
