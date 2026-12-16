@@ -1,237 +1,265 @@
-# Arquitetura
+# Architecture
 
-Documento de decisões. Explica *por que* o kit é assim — útil quando algo quebrar e quando você quiser portar tudo para outro hardware.
+Decision document. Explains *why* the kit is the way it is — useful when
+something breaks and when you want to port everything to other hardware.
 
-## 1. Por que Termux + proot, e não uma distro nativa
+## 1. Why Termux + proot, and not a native distro
 
-O aparelho está na One UI 8.5: bootloader bloqueado, sem OEM Unlocking, anti-rollback ativo. Não há como gravar kernel/recovery próprios. Um port de Linux para o Snapdragon 8 Gen 3 também não existe (faltam drivers de display, PMIC, modem, GPU).
+The device runs One UI 8.5: locked bootloader, no OEM Unlocking, active
+anti-rollback. There is no way to flash a custom kernel/recovery. A Linux port
+for the Snapdragon 8 Gen 3 doesn't exist either (missing display, PMIC, modem,
+and GPU drivers).
 
-Então o Linux roda **em espaço de usuário sobre o Android**: `proot` intercepta syscalls via `ptrace` e remapeia o sistema de arquivos. Não é emulação — é o mesmo CPU, com custo de intercepção.
+So Linux runs **in user space on top of Android**: `proot` intercepts syscalls
+via `ptrace` and remaps the filesystem. It is not emulation — it's the same CPU,
+with interception overhead.
 
-**Consequências que definem o projeto:**
+**Consequences that define the project:**
 
-| Consequência | Efeito no desenho |
+| Consequence | Effect on the design |
 |---|---|
-| Sem CAP_SYS_ADMIN | nada de mount, iptables, tun, dockerd |
-| Sem namespaces/cgroups | um container por app é a única forma de isolar |
-| Sem systemd como PID 1 | Supervisor dentro do container + watchdog no Termux |
-| **Rede compartilhada com o Android** | portas são **globais**: o alocador de portas é central |
-| Sem portas < 1024 | entrada única em `:8080`, proxy na frente |
-| ptrace por syscall | I/O de muitos arquivos fica 1,5–3× mais lento (build), servir não |
-| Sem swap | memória é o recurso escasso; 1 worker por app |
+| No CAP_SYS_ADMIN | no mount, iptables, tun, dockerd |
+| No namespaces/cgroups | one container per app is the only way to isolate |
+| No systemd as PID 1 | Supervisor inside the container + watchdog in Termux |
+| **Network shared with Android** | ports are **global**: the port allocator is centralized |
+| No ports < 1024 | single entry on `:8080`, proxy in front |
+| ptrace per syscall | I/O on many files is 1.5–3× slower (builds), serving isn't |
+| No swap | memory is the scarce resource; 1 worker per app |
 
-## 2. Um container por projeto
+## 2. One container per project
 
-O `proot-distro` 5.x (o que o Termux instala hoje) deixou de ser um instalador
-de "distros" e virou um **cliente OCI**: `proot-distro install debian:12` baixa
-a imagem do Docker Hub, aplica as camadas e monta um rootfs local. Isso é usado
-de duas formas:
+`proot-distro` 5.x (what Termux installs today) stopped being an installer of
+"distros" and became an **OCI client**: `proot-distro install debian:12`
+downloads the image from Docker Hub, applies the layers, and mounts a local
+rootfs. It is used in two ways:
 
 ```bash
-# 1. imagem de distro + provisionamento (o kit instala runtime, banco...)
+# 1. distro image + provisioning (the kit installs runtime, database...)
 proot-distro install debian:12 --name vps-sma
 
-# 2. imagem de aplicação pronta, executada como o autor fez
+# 2. ready-made application image, run as the author intended
 proot-distro install n8nio/n8n:latest --name vps-n8n
 proot-distro run vps-n8n
 ```
 
-Layout (por container):
+Layout (per container):
 
 ```
-$PREFIX/var/lib/proot-distro/containers/<nome>/
-├── rootfs/          o sistema de arquivos do projeto
-└── manifest.json     imagem de origem (permite 'reset' para o estado inicial)
+$PREFIX/var/lib/proot-distro/containers/<name>/
+├── rootfs/          the project's filesystem
+└── manifest.json    source image (allows 'reset' to the initial state)
 ```
 
-Consequências práticas:
+Practical consequences:
 
-- **Isolamento real de libs e versões** — um app em Python 3.12, outro em Node 22, sem conflito
-- **Backup atômico** — o projeto *é* uma pasta de container
-- **Recriar do zero** — `proot-distro reset vps-<nome>` volta à imagem original
-- **Imagem Docker pronta** — não precisa de `udocker` nem de daemon; o entrypoint da imagem roda direto
-- **Custo** — ~600 MB–1 GB de disco por container Debian com runtime; ~40 MB de RAM de overhead por app vivo
+- **Real isolation of libs and versions** — one app on Python 3.12, another on
+  Node 22, no conflict
+- **Atomic backup** — the project *is* a container folder
+- **Recreate from scratch** — `proot-distro reset vps-<name>` returns to the
+  original image
+- **Ready-made Docker image** — no `udocker` or daemon needed; the image's
+  entrypoint runs directly
+- **Cost** — ~600 MB–1 GB of disk per Debian container with runtime; ~40 MB of
+  RAM overhead per live app
 
-O que ainda **não** roda: `docker compose`, múltiplos containers por imagem,
-`systemd`, e qualquer coisa que dependa de cgroups/namespaces reais.
+What still **does not** run: `docker compose`, multiple containers per image,
+`systemd`, and anything that depends on real cgroups/namespaces.
 
-Se um dia você quiser densidade em vez de isolamento, o caminho é um único
-container com N usuários: menos overhead, menos isolamento. O kit assume a
-escolha por isolamento.
+If someday you want density instead of isolation, the path is a single
+container with N users: less overhead, less isolation. The kit assumes the
+choice for isolation.
 
-### Bancos: nativos, não dentro do container
+### Databases: native, not inside the container
 
-Descoberto rodando de verdade: `initdb` **falha dentro do proot** com
+Discovered by running it for real: `initdb` **fails inside proot** with
 
 ```
 FATAL: data directory "/var/lib/postgresql/15/main" has wrong ownership
 ```
 
-A causa é estrutural, não é bug de configuração: o proot emula root (uid 0) para
-os arquivos, enquanto o `initdb` roda como `postgres` (uid 101). As duas visões
-de dono nunca batem, e o Postgres aborta por segurança.
+The cause is structural, not a configuration bug: proot emulates root (uid 0)
+for files, while `initdb` runs as `postgres` (uid 101). The two ownership views
+never match, and Postgres aborts for safety.
 
-Por isso **Postgres e Redis rodam nativos no Termux**, fora do container:
+That's why **Postgres and Redis run natively in Termux**, outside the container:
 
-| | Antes (no container) | Agora (nativo) |
+| | Before (in the container) | Now (native) |
 |---|---|---|
-| `initdb` | falha no fake-root | funciona |
-| RAM por app | +~80 MB (1 postgres por app) | 1 postgres total |
-| Isolamento | processo separado | **banco + usuário + senha por projeto** |
-| Backup | `pg_dump` dentro do proot | `pg_dump` direto no Termux |
-| Versão | uma por container | uma só (a do Termux) |
+| `initdb` | fails on fake-root | works |
+| RAM per app | +~80 MB (1 postgres per app) | 1 postgres total |
+| Isolation | separate process | **database + user + password per project** |
+| Backup | `pg_dump` inside proot | `pg_dump` directly in Termux |
+| Version | one per container | just one (Termux's) |
 
-O compromisso é explícito: você ganha funcionamento e densidade, perde a
-possibilidade de rodar versões diferentes de Postgres por projeto. Para um VPS
-pessoal, é a troca certa. Quem precisar de outra versão pode subir um container
-`postgres:16` como *imagem* (modo `--imagem`) numa porta própria.
+The trade-off is explicit: you gain functionality and density, you lose the
+ability to run different Postgres versions per project. For a personal VPS,
+it's the right trade. Anyone who needs another version can spin up a
+`postgres:16` container as an *image* (`--imagem` mode) on its own port.
 
-O isolamento que importa continua: cada projeto tem `DATABASE_URL` com usuário e
-senha próprios, e Redis com índice próprio — um app não lê o banco do outro sem
-a credencial.
+The isolation that matters remains: each project has a `DATABASE_URL` with its
+own user and password, and Redis with its own index — one app can't read
+another's database without the credential.
 
-### O domínio SELinux importa (e quase ninguém sabe)
+### The SELinux domain matters (and almost nobody knows)
 
-Descoberto na prática, no aparelho: **de onde o processo nasce decide se o
-Postgres funciona**. Processos iniciados por `adb shell run-as com.termux` rodam
-no domínio `runas_app`; os iniciados pelo app Termux rodam em `untrusted_app_27`.
+Discovered in practice, on the device: **where the process starts from decides
+whether Postgres works**. Processes started by `adb shell run-as com.termux`
+run in the `runas_app` domain; those started by the Termux app run in
+`untrusted_app_27`.
 
-No domínio `runas_app`, o `initdb` **trava para sempre** em
-`selecting default max_connections`: o `postgres --check` fica bloqueado em
-`read()` e o `initdb` espera um filho que nunca acorda (0% de CPU, sem erro, sem
-timeout). Redis e Caddy não se importam — só o Postgres precisa de shared
-memory/semáforos o bastante para travar.
+In the `runas_app` domain, `initdb` **hangs forever** at
+`selecting default max_connections`: `postgres --check` gets stuck in `read()`
+and `initdb` waits on a child that never wakes up (0% CPU, no error, no
+timeout). Redis and Caddy don't care — only Postgres needs enough shared
+memory/semaphores to hang.
 
-Consequência prática, e está no `vps-boot.sh`: **o VPS tem que ser iniciado pelo
-app**, nunca por adb ou por script injetado. Para conferir onde você está:
+Practical consequence, and it's in `vps-boot.sh`: **the VPS has to be started
+by the app**, never by adb or an injected script. To check where you are:
 
 ```bash
-cat /proc/self/attr/current      # u:r:untrusted_app_27:...  = bom
-                                 # u:r:runas_app:...         = initdb vai travar
+cat /proc/self/attr/current      # u:r:untrusted_app_27:...  = good
+                                 # u:r:runas_app:...         = initdb will hang
 ```
 
-O boot automático (`~/.termux/boot/90-vps.sh`) já roda no domínio certo, porque
-quem o executa é o próprio Termux:Boot.
+The automatic boot (`~/.termux/boot/90-vps.sh`) already runs in the right
+domain, because Termux:Boot itself executes it.
 
-Dois detalhes de Android que custaram tempo e agora estão no código:
+Two Android details that cost time and are now in the code:
 
-- **Não existe `/tmp` gravável.** O socket do Postgres vai para `$PREFIX/tmp`,
-  senão ele morre com `could not create lock file "/tmp/.s.PGSQL.5432.lock"`.
-- **App em estado `stopped` não recebe broadcast**, nem `BOOT_COMPLETED`. Um
-  Termux:Boot recém-instalado fica assim até ser aberto uma vez
-  (`dumpsys package com.termux.boot | grep stopped` mostra a verdade).
+- **There is no writable `/tmp`.** The Postgres socket goes to `$PREFIX/tmp`,
+  otherwise it dies with `could not create lock file "/tmp/.s.PGSQL.5432.lock"`.
+- **An app in the `stopped` state doesn't receive broadcasts**, not even
+  `BOOT_COMPLETED`. A freshly installed Termux:Boot stays like that until it is
+  opened once (`dumpsys package com.termux.boot | grep stopped` shows the
+  truth).
 
-### Onde ficam os segredos
+### Where secrets live
 
-Um deploy troca código; não pode trocar configuração. Por isso a separação:
+A deploy swaps code; it must not swap configuration. Hence the separation:
 
-| arquivo | dono | muda quando |
+| file | owner | changes when |
 |---|---|---|
-| `~/vps/etc/global.env` | você | muda a configuração do VPS (portas, túnel) |
-| `/srv/app.env` (container) | você | muda PORT, DIST_DIR, START_CMD |
-| `/srv/secrets.env` (container) | você | muda chave/senha; **nunca** sobrescrito por deploy |
+| `~/vps/etc/global.env` | you | you change the VPS configuration (ports, tunnel) |
+| `/srv/app.env` (container) | you | you change PORT, DIST_DIR, START_CMD |
+| `/srv/secrets.env` (container) | you | you change a key/password; **never** overwritten by deploy |
 
-O `start.sh` carrega os três nesta ordem. Deploy automatizado pode reescrever o
-primeiro bloco do `app.env`, mas **nunca** o `secrets.env` — foi assim que uma
-chave de IA sumiu num deploy e o serviço começou a responder 503 sem explicação.
+`start.sh` loads all three in this order. Automated deploy may rewrite the
+first block of `app.env`, but **never** `secrets.env` — that's how an AI key
+vanished in a deploy and the service started answering 503 with no explanation.
 
-### Por que túnel, e não port forwarding
+### Why a tunnel, and not port forwarding
 
-Depende de uma coisa só: **o seu link tem IPv4 público de verdade?**
+It depends on one thing: **does your connection have a real public IPv4?**
 
 ```bash
 upnpc -l | grep ExternalIPAddress
-# 100.64.x – 100.127.x  → CGNAT: port forwarding é impossível
-# 200.x / 177.x / ...   → IP público: port forwarding funciona
+# 100.64.x – 100.127.x  → CGNAT: port forwarding is impossible
+# 200.x / 177.x / ...   → public IP: port forwarding works
 ```
 
-No CGNAT existe um NAT **da operadora** entre você e a internet: a ONT recebe um
-endereço privado (`100.64.0.0/10`) e o IP que os sites veem é compartilhado por
-vários clientes. Abrir porta no roteador não adianta, porque não existe porta
-para abrir do lado de fora. Não é limitação do Android.
+Behind CGNAT there is an **ISP** NAT between you and the internet: the ONT gets
+a private address (`100.64.0.0/10`) and the IP that sites see is shared by
+several customers. Opening a port on the router doesn't help, because there is no
+port to open on the outside. It's not an Android limitation.
 
-Saídas, em ordem de esforço:
+Options, in order of effort:
 
-| opção | funciona atrás de CGNAT? | observação |
+| option | works behind CGNAT? | note |
 |---|---|---|
-| Cloudflare Tunnel / Tailscale Funnel | sim | terminam o TLS fora; nada a abrir |
-| IPv6 direto (AAAA) | sim | mas os endereços de celular/wifi rotacionam (privacidade) e o firewall da ONT bloqueia entrada por padrão |
-| IPv4 público da operadora | resolve | costuma ser grátis ou barato; é "só" pedir no suporte |
-| comprar ONT própria | **não resolve** | o CGNAT é do lado da operadora, não do equipamento |
+| Cloudflare Tunnel / Tailscale Funnel | yes | terminate TLS outside; nothing to open |
+| direct IPv6 (AAAA) | yes | but mobile/wifi addresses rotate (privacy) and the ONT firewall blocks inbound by default |
+| public IPv4 from the ISP | solves it | usually free or cheap; it's "just" asking support |
+| buying your own ONT | **doesn't solve it** | CGNAT is on the ISP side, not the equipment |
 
-Isso também explica por que "todo mundo faz port forwarding no VPS": num VPS
-você *tem* IP público por definição. Em conexão residencial, hoje, isso é
-exceção — e é exatamente por isso que os túneis existem.
+This also explains why "everyone does port forwarding on a VPS": on a VPS you
+*do* have a public IP by definition. On a residential connection today that's
+the exception — and that's exactly why tunnels exist.
 
-## 3. Borda: Caddy + Cloudflare + Tailscale
+## 3. Edge: Caddy + Cloudflare + Tailscale
 
 ```
-navegador ──TLS──► Cloudflare ──túnel──► cloudflared ──HTTP──► Caddy :8080 ──► app :9001
+browser ──TLS──► Cloudflare ──tunnel──► cloudflared ──HTTP──► Caddy :8080 ──► app :9001
                                                                     ▲
-tailnet ───────────────────────────────────────────────────────────┘
+tailnet ────────────────────────────────────────────────────────────┘
 ```
 
-**Caddy** é o único listener HTTP. Roteia por `Host`, aplica `encode`, e faz `reverse_proxy` com:
+**Caddy** is the only HTTP listener. It routes by `Host`, applies `encode`, and
+does `reverse_proxy` with:
 
-- `flush_interval -1` → SSE e streaming sem buffer (essencial para agentes)
-- `read_timeout/write_timeout 20m` → gerações longas não são cortadas
-- guarda `not remote_ip 127.0.0.1/32 ::1/128 100.64.0.0/10` → **403** fora de localhost/tailnet
+- `flush_interval -1` → SSE and streaming without buffering (essential for agents)
+- `read_timeout/write_timeout 20m` → long generations aren't cut off
+- `not remote_ip 127.0.0.1/32 ::1/128 100.64.0.0/10` guard → **403** outside localhost/tailnet
 
-**cloudflared** faz conexão de saída: não abre porta no roteador, funciona atrás de CGNAT, TLS na borda da Cloudflare. Dois modos:
+**cloudflared** makes an outbound connection: it doesn't open a port on the
+router, works behind CGNAT, with TLS at Cloudflare's edge. Two modes:
 
-- **token** (dashboard): ingress gerenciado no painel; zero arquivo local
-- **local** (`credentials.json`): ingress em `edge/cloudflared.yml`, gerado pelo `vpsctl`; `expose` cria o CNAME sozinho
+- **token** (dashboard): ingress managed in the dashboard; zero local files
+- **local** (`credentials.json`): ingress in `edge/cloudflared.yml`, generated by
+  `vpsctl`; `expose` creates the CNAME on its own
 
-**Tailscale** é o plano de controle: SSH, bancos, painéis. Ele **não** alcança serviços em `127.0.0.1` — por isso os bancos ficam fechados e o acesso é por `ssh -L`.
+**Tailscale** is the control plane: SSH, databases, dashboards. It does **not**
+reach services on `127.0.0.1` — that's why databases stay closed and access is
+via `ssh -L`.
 
-### Por que o guard de remote_ip importa
+### Why the remote_ip guard matters
 
-O Caddy escuta em `0.0.0.0:8080` (precisa, para o túnel e o tailnet). Sem o guard, qualquer um na mesma Wi-Fi acessaria seus apps. Com ele, só `localhost` e `100.64/10` passam.
+Caddy listens on `0.0.0.0:8080` (it has to, for the tunnel and the tailnet).
+Without the guard, anyone on the same Wi-Fi could access your apps. With it,
+only `localhost` and `100.64/10` get through.
 
-## 4. Cadeia de boot
+## 4. Boot chain
 
 ```
 Android boot → Termux:Boot → ~/.termux/boot/90-vps.sh
    ├─ termux-wake-lock
    ├─ sshd :8022
-   └─ vps-runner.sh (loop de 20 s)
-        ├─ caddy (se EDGE_ENABLED=1)
-        ├─ cloudflared (se configurado)
-        └─ para cada app ENABLED=1
-              ├─ código    → proot-distro login vps-<app> -- supervisord -n
-              └─ imagem    → proot-distro run vps-<app>
+   └─ vps-runner.sh (20 s loop)
+        ├─ caddy (if EDGE_ENABLED=1)
+        ├─ cloudflared (if configured)
+        └─ for each app with ENABLED=1
+              ├─ code    → proot-distro login vps-<app> -- supervisord -n
+              └─ image   → proot-distro run vps-<app>
 ```
 
-Nos projetos de código, o Supervisor mantém `postgres`, `redis` e `app` (nessa
-ordem, por `priority`). Nas imagens prontas, quem manda é o entrypoint da imagem.
+In code projects, Supervisor keeps `postgres`, `redis`, and `app` running (in
+that order, by `priority`). In ready-made images, the image's entrypoint is in
+charge.
 
-O runner só reinicia se o processo morreu há mais de 45 s — evita loop infinito de restart em app quebrado.
+The runner only restarts if the process died more than 45 s ago — it avoids an
+infinite restart loop on a broken app.
 
-## 5. Modelo de segurança
+## 5. Security model
 
-| Camada | Proteção |
+| Layer | Protection |
 |---|---|
-| Rede privada | Tailscale (WireGuard), ACL por conta |
-| Rede pública | Cloudflare Tunnel, sem porta aberta em casa |
-| HTTP | Caddy: 403 fora de localhost/tailnet |
-| Bancos | `listen_addresses = 127.0.0.1`, nunca expostos |
-| SSH | chave ed25519, senha desativada por padrão |
-| Segredos | `global.env` (600) e `/srv/app.env` dentro do container |
-| Isolamento | 1 container por app (filesystem), sem isolamento de rede |
+| Private network | Tailscale (WireGuard), per-account ACL |
+| Public network | Cloudflare Tunnel, no open port at home |
+| HTTP | Caddy: 403 outside localhost/tailnet |
+| Databases | `listen_addresses = 127.0.0.1`, never exposed |
+| SSH | ed25519 key, password disabled by default |
+| Secrets | `global.env` (600) and `/srv/app.env` inside the container |
+| Isolation | 1 container per app (filesystem), no network isolation |
 
-**Limites honestos:** não há KMS, auditoria (auditd), nem criptografia gerenciada. Backup contém segredos — trate o destino remoto como sensível (ou use `rclone crypt`).
+**Honest limits:** there is no KMS, no auditing (auditd), no managed
+encryption. Backups contain secrets — treat the remote destination as sensitive
+(or use `rclone crypt`).
 
-## 6. Alocador de portas
+## 6. Port allocator
 
-`9001+` para apps, `+100` para Postgres, `+200` para Redis. As portas são gravadas em `apps/<nome>/meta.env` e nunca reaproveitadas enquanto o app existir. Como a rede é compartilhada, colisão = app não sobe; `vpsctl doctor` detecta.
+`9001+` for apps, `+100` for Postgres, `+200` for Redis. Ports are written to
+`apps/<name>/meta.env` and are never reused while the app exists. Since the
+network is shared, a collision = the app doesn't start; `vpsctl doctor` detects
+it.
 
-## 7. Portabilidade
+## 7. Portability
 
-O que é específico do Android está isolado em 3 lugares:
+What is Android-specific is isolated in 3 places:
 
-1. `proot-distro login` (viraria `systemd-run`/`docker run`)
-2. `vps-runner.sh` (viraria systemd ou restart policy do Docker)
-3. `termux-wake-lock` / Termux:Boot (some)
+1. `proot-distro login` (would become `systemd-run`/`docker run`)
+2. `vps-runner.sh` (would become systemd or Docker restart policy)
+3. `termux-wake-lock` / Termux:Boot (disappear)
 
-`app.env`, `app/start.sh`, o Caddyfile e os comandos do `vpsctl` são Linux puro —
-um container pode até ser exportado com `proot-distro backup` e restaurado noutra máquina. Migrar para um N100 é trocar essas três peças — não reescrever os projetos.
+`app.env`, `app/start.sh`, the Caddyfile, and the `vpsctl` commands are pure
+Linux — a container can even be exported with `proot-distro backup` and restored
+on another machine. Migrating to an N100 is swapping those three pieces — not
+rewriting the projects.

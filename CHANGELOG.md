@@ -1,217 +1,230 @@
 # Changelog
 
-Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) ·
-versionamento semântico. Cada tag `vX.Y.Z` corresponde a um estado que rodou no
-aparelho.
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) ·
+semantic versioning. Each tag `vX.Y.Z` corresponds to a state that ran on
+the phone.
+
+## [1.8.0] — 2026-12-16
+
+### Changed
+
+- **Repository translated to English**: README, docs (architecture, agent
+  contract, examples, hardware, lessons learned), AGENTS, CONTRIBUTING,
+  SECURITY, CODE_OF_CONDUCT, CHANGELOG, issue/PR templates, code comments,
+  CLI help/messages and the OLED dashboard are now in English. Command names
+  and flags (`vpsctl new`, `--tipo`, `publico`, `tela`, `backup senha`,
+  `segredos/`, `COMO-RESTAURAR.txt` etc.) are unchanged so existing installs
+  and scripts keep working. `vpsctl doctor` now ends with "all good".
+  Placeholders in examples use `example.com` and `myapp`.
 
 ## [1.7.1] — 2026-12-16
 
-### Corrigido
+### Fixed
 
-- **Segurança — guard de `remote_ip` no Caddy**: o `gen_caddyfile` não gerava o
-  guard prometido pela documentação. Qualquer aparelho na mesma Wi-Fi acessava
-  `:8080` (rotas por caminho, Host dos domínios e o painel `/__vps/tela/`).
-  Agora cada site (`:8080` e `:8443`) roda dentro de um `route` com o guard
-  primeiro (`127.0.0.1`, `::1`, `100.64.0.0/10` e a ULA do Tailscale); o resto
-  recebe **403**. Validado no aparelho: LAN 403, tailnet e domínio público 200.
-- `install.sh` aplica `chmod 600` em `~/vps/etc/global.env` (novo ou existente).
-- `vpsctl edge setup --local` aplica `chmod 600` em `credentials.json` e o
-  estado do Tailscale (`$HOME/.ts`) fica `700`.
+- **Security — `remote_ip` guard in Caddy**: `gen_caddyfile` did not generate the
+  guard promised by the documentation. Any device on the same Wi-Fi could reach
+  `:8080` (path routes, domain Hosts and the `/__vps/tela/` dashboard).
+  Now each site (`:8080` and `:8443`) runs inside a `route` with the guard
+  first (`127.0.0.1`, `::1`, `100.64.0.0/10` and the Tailscale ULA); everything else
+  gets **403**. Validated on the phone: LAN 403, tailnet and public domain 200.
+- `install.sh` applies `chmod 600` to `~/vps/etc/global.env` (new or existing).
+- `vpsctl edge setup --local` applies `chmod 600` to `credentials.json` and the
+  Tailscale state (`$HOME/.ts`) is `700`.
 
-### Mudado
+### Changed
 
-- Workflow `checagens` fixa `actions/checkout` por SHA (v4.2.2) e ganhou
-  `.github/dependabot.yml` (atualizações semanais de GitHub Actions).
-- Histórico do git reescrito com `git filter-repo` para trocar nome/domínio do
-  app pessoal de exemplo por `MeuApp`/`meuapp`/`seudominio.com` em todos os
-  commits antigos — sem segredos reais no histórico (varredura de tokens, IPs
-  e chaves antes e depois); backup em bundle fora do repositório.
+- `checagens` workflow pins `actions/checkout` by SHA (v4.2.2) and gained
+  `.github/dependabot.yml` (weekly GitHub Actions updates).
+- Git history rewritten with `git filter-repo` to replace the personal example
+  app's name/domain with `MyApp`/`myapp`/`example.com` in all
+  old commits — no real secrets in history (scan of tokens, IPs
+  and keys before and after); backup in a bundle outside the repository.
 
 ## [1.7.0] — 2026-12-16
 
-### Adicionado
+### Added
 
-- **Preparação para código aberto**: licença MIT, `CONTRIBUTING.md`,
-  `SECURITY.md` (modelo de ameaça e como relatar), `CODE_OF_CONDUCT.md`,
-  templates de issue e pull request, `CODEOWNERS`, `.github/workflows/checks.yml`
-  (sintaxe dos scripts shell, compilação do coletor Python e exemplo sem
-  domínio pessoal).
-- `.gitignore` cobre `global.env`, `app.env`, `secrets.env`, `*.pass`, `.env`,
-  `__pycache__/` e artefatos locais.
-- Exemplos de backup/restore com nomes genéricos (`meuapp`); casos em
-  `docs/LICOES.md` sem domínio ou nome de projeto pessoal.
+- **Open source preparation**: MIT license, `CONTRIBUTING.md`,
+  `SECURITY.md` (threat model and how to report), `CODE_OF_CONDUCT.md`,
+  issue and pull request templates, `CODEOWNERS`, `.github/workflows/checks.yml`
+  (shell script syntax, Python collector compilation and example without a
+  personal domain).
+- `.gitignore` covers `global.env`, `app.env`, `secrets.env`, `*.pass`, `.env`,
+  `__pycache__/` and local artifacts.
+- Backup/restore examples with generic names (`myapp`); cases in
+  `docs/LICOES.md` without a domain or personal project name.
 
 ## [1.6.0] — 2026-12-15
 
-### Adicionado
+### Added
 
-- **Tela cheia no painel OLED**: botão "Tela cheia" no rodapé e toque em
-  qualquer lugar do painel entram em fullscreen (o listener certo é `click`;
-  `pointerdown` não conta como gesto para a Fullscreen API no Chrome Android).
-- **Atalho em tela cheia (PWA)**: manifest + ícones 192/512 gerados pelo
-  coletor (`~/vps/tela/`) com `display: fullscreen` — "Adicionar à tela
-  inicial" no Chrome abre o painel sem barra de endereço. Caddy serve
-  `/__vps/tela/*` com `application/manifest+json` no manifest.
-- Layout da tela de capa passou a usar as bordas laterais (margem de 8 px em
-  vez de 16 px) e tipografia maior (relógio, bateria, núcleos, temperaturas,
-  projetos, sistema e processos), mantendo ajuste sem rolagem nem corte de
-  360×780 a 412×968 e no dobrável aberto (673×841 e 841×673).
+- **Fullscreen in the OLED dashboard**: "Fullscreen" button in the footer and tapping
+  anywhere on the dashboard enter fullscreen (the right listener is `click`;
+  `pointerdown` doesn't count as a gesture for the Fullscreen API in Chrome Android).
+- **Fullscreen shortcut (PWA)**: manifest + 192/512 icons generated by the
+  collector (`~/vps/tela/`) with `display: fullscreen` — "Add to Home
+  screen" in Chrome opens the dashboard without the address bar. Caddy serves
+  `/__vps/tela/*` with `application/manifest+json` on the manifest.
+- Cover screen layout now uses the side edges (8 px margin instead of 16 px)
+  and larger typography (clock, battery, cores, temperatures,
+  projects, system and processes), keeping the fit without scrolling or clipping
+  from 360×780 to 412×968 and on the unfolded foldable (673×841 and 841×673).
 
 ## [1.5.0] — 2026-12-15
 
-### Adicionado
+### Added
 
-- **Painel OLED v2 (`vpsctl tela`)**, redesenhado para usar a tela toda:
-  - relógio em **horário de Brasília** (o aparelho está em GMT — o relógio
-    usava a hora errada);
-  - **uso e frequência dos 8 núcleos** (lidos do `cpuidle` de cada núcleo, já
-    que o `top` do Android não mostra por núcleo) e uso total;
-  - **projetos ordenados pelo uso**: requisições no último minuto (log de
-    acesso do Caddy em JSON, por `Host`), CPU instantânea e memória por
-    container (árvore do proot), latência do `GET /api/health` (fallback TCP);
-  - temperatura, memória, armazenamento, backup, serviços de base e processos
-    do servidor;
-  - layout de altura fixa (`100dvh`) sem rolagem: tela de capa 360×780 a
-    412×968 (com faixa segura no topo para o furo da câmera) e Fold aberto
-    673×841 / 841×673, sem cortes nem overflow;
-  - processos do Android (`com.termux*`) fora da lista.
-- Caddy: `log` nas rotas e `format json` no log de acesso — necessário para
-  contar requisições por projeto.
-- `docs/AGENTES.md`: contrato de uso dos projetos (publicar com
-  `vpsctl expose`, expor `GET /api/health` → 200 rápido, rodar dentro do
-  container sem daemonizar).
+- **OLED dashboard v2 (`vpsctl tela`)**, redesigned to use the whole screen:
+  - clock in **Brasília time** (the phone is on GMT — the clock
+    used the wrong time);
+  - **usage and frequency of the 8 cores** (read from each core's `cpuidle`, since
+    Android's `top` doesn't show per-core) and total usage;
+  - **projects sorted by usage**: requests in the last minute (Caddy access
+    log in JSON, per `Host`), instantaneous CPU and memory per
+    container (proot tree), `GET /api/health` latency (TCP fallback);
+  - temperature, memory, storage, backup, base services and server
+    processes;
+  - fixed-height layout (`100dvh`) without scrolling: cover screen 360×780 to
+    412×968 (with a safe strip at the top for the camera cutout) and unfolded
+    Fold 673×841 / 841×673, with no clipping or overflow;
+  - Android processes (`com.termux*`) out of the list.
+- Caddy: `log` on routes and `format json` in the access log — needed to
+  count requests per project.
+- `docs/AGENTES.md`: project usage contract (publish with
+  `vpsctl expose`, expose `GET /api/health` → fast 200, run inside the
+  container without daemonizing).
 
 ## [1.4.1] — 2026-12-15
 
-### Adicionado
+### Added
 
-- **Painel OLED se atualiza sozinho por completo**: além dos dados (a cada 2 s),
-  o coletor agora informa em `stats.json` a identidade da página instalada
-  (`pagina`: mtime + tamanho de `index.html`). A aba aberta compara com a versão
-  que carregou e se recarrega quando o HTML mudar num novo deploy (com
-  `Cache-Control: no-store` na página para o reload trazer o arquivo novo).
-- **Wake lock sobrevive ao reload**: o estado "acordado" fica em
-  `localStorage`; ao recarregar, o painel não mostra a abertura de novo e pede
-  o *wake lock* direto (se o navegador recusar sem toque, volta a abertura para
-  a tela não apagar em silêncio). O primeiro toque devolve a tela cheia e, se o
-  lock sumir com a aba visível, ele é re-pedido (ao voltar a ficar visível e a
-  cada 20 s).
+- **OLED dashboard fully self-updates**: besides the data (every 2 s),
+  the collector now reports in `stats.json` the identity of the installed page
+  (`pagina`: mtime + size of `index.html`). The open tab compares with the version
+  it loaded and reloads itself when the HTML changes in a new deploy (with
+  `Cache-Control: no-store` on the page so the reload brings the new file).
+- **Wake lock survives reload**: the "awake" state is kept in
+  `localStorage`; on reload, the dashboard doesn't show the intro again and requests
+  the *wake lock* directly (if the browser refuses without a tap, it goes back to the intro
+  so the screen doesn't turn off silently). The first tap restores fullscreen and, if the
+  lock disappears while the tab is visible, it is requested again (when becoming visible
+  again and every 20 s).
 
 ## [1.4.0] — 2026-12-15
 
-### Adicionado
+### Added
 
-- **Painel OLED (`vpsctl tela`)**: deixa o Fold mostrando os stats do servidor em
-  preto puro — relógio, bateria (carga, temperatura, tomada), CPU com frequência
-  dos 4 clusters, temperaturas (CPU/GPU/memória/bateria), memória,
-  armazenamento, serviços com latência, backup e processos por memória.
-  - Coletor `bin/vps-tela.py` (Python stdlib) grava `~/vps/tela/stats.json` a
-    cada 2 s; página `bin/vps-tela.html` lê via `/__vps/stats.json`.
-  - Rotas no Caddy (`/__vps/tela/` e `/__vps/stats.json`) dentro do `:8080`
-    local (local não sai para a internet).
-  - Tela cheia + *wake lock* ao tocar em "Acender" (tela não apaga).
-  - Layout responsivo: cabe exato no Fold aberto (673×841 e 841×673) e vira 2
-    colunas no ecrã de capa.
-  - `vpsctl tela [abrir|parar|status]`; o watchdog reergue o coletor e ele
-    volta após reboot quando ativado uma vez.
+- **OLED dashboard (`vpsctl tela`)**: leaves the Fold showing the server stats on
+  pure black — clock, battery (charge, temperature, plugged in), CPU with frequency
+  of the 4 clusters, temperatures (CPU/GPU/memory/battery), memory,
+  storage, services with latency, backup and processes by memory.
+  - Collector `bin/vps-tela.py` (Python stdlib) writes `~/vps/tela/stats.json`
+    every 2 s; page `bin/vps-tela.html` reads via `/__vps/stats.json`.
+  - Caddy routes (`/__vps/tela/` and `/__vps/stats.json`) inside local `:8080`
+    (local doesn't go out to the internet).
+  - Fullscreen + *wake lock* on tapping "Light up" (screen doesn't turn off).
+  - Responsive layout: fits exactly on the unfolded Fold (673×841 and 841×673) and becomes 2
+    columns on the cover screen.
+  - `vpsctl tela [abrir|parar|status]`; the watchdog raises the collector back and it
+    returns after reboot when activated once.
 
 ## [1.3.0] — 2026-12-14
 
-### Adicionado
+### Added
 
-- **`EXTRA_HOSTS`**: expõe um mesmo app num segundo hostname do túnel, direto na
-  porta do app (ex.: `EXTRA_HOSTS="auth.seudominio.com=9004"`). Usado para o
-  login com Google no app Android pelo navegador do sistema. Aplicar com
-  `vpsctl edge restart` (e criar o CNAME do novo host).
-- **`docs/LICOES.md`**: aprendizados de implantação destilados de um app real —
-  streaming SSE atrás do túnel, login Google (GIS no navegador + OAuth pelo
-  navegador do sistema no app), cache de SPA/service worker, agente de IA
-  (orçamento, cache de prompt, contexto, paralelo, retry), backup e checklist
-  para o próximo projeto.
+- **`EXTRA_HOSTS`**: exposes the same app on a second tunnel hostname, straight to
+  the app port (e.g. `EXTRA_HOSTS="auth.example.com=9004"`). Used for
+  Google login in the Android app through the system browser. Apply with
+  `vpsctl edge restart` (and create the CNAME for the new host).
+- **`docs/LICOES.md`**: deployment lessons learned distilled from a real app —
+  SSE streaming behind the tunnel, Google login (GIS in the browser + OAuth through the
+  system browser in the app), SPA/service worker cache, AI agent
+  (budget, prompt cache, context, parallel, retry), backup and checklist
+  for the next project.
 
 ## [1.2.0] — 2026-12-14
 
-### Adicionado
+### Added
 
-- **Cópia de recuperação do backup**: `vpsctl backup senha` publica a senha do
-  repositório e um `COMO-RESTAURAR.txt` em `BACKUP_RECOVERY_REMOTE` (fora do
-  repositório). O `backup init` publica automaticamente quando a variável está
-  definida. Sem isso, aparelho perdido significava backups ilegíveis.
-- Documentação do trade-off de segurança (protege contra Google/arquivo
-  isolado/aparelho roubado; não contra conta do Drive comprometida).
+- **Backup recovery copy**: `vpsctl backup senha` publishes the repository password
+  and a `COMO-RESTAURAR.txt` to `BACKUP_RECOVERY_REMOTE` (outside the
+  repository). `backup init` publishes automatically when the variable is
+  set. Without this, a lost phone meant unreadable backups.
+- Documentation of the security trade-off (protects against Google/isolated file/stolen
+  phone; not against a compromised Drive account).
 
-### Corrigido
+### Fixed
 
-- `--no-xattrs` não existe no restic 0.20 do Termux (derrubava o backup).
-- Saída com código 3 (xattr negado no Android) é sucesso, não falha.
+- `--no-xattrs` doesn't exist in Termux's restic 0.20 (it killed the backup).
+- Exit with code 3 (xattr denied on Android) is success, not failure.
 
 ## [1.1.0] — 2026-12-14
 
-### Adicionado
+### Added
 
-- **Modo restic** no backup diário: snapshots deduplicados e incrementais,
-  cifrados no cliente, com retenção 7 diários / 4 semanais / 6 mensais
-  (`RESTIC_REPOSITORY`, `RESTIC_KEEP_*`). O `.tgz` continua disponível como
-  fallback quando o restic não está configurado.
-- `vpsctl backup init` cria a senha do repositório (`~/vps/etc/restic.pass`,
-  0600) e o repositório.
+- **restic mode** in the daily backup: deduplicated and incremental snapshots,
+  client-side encrypted, with 7 daily / 4 weekly / 6 monthly retention
+  (`RESTIC_REPOSITORY`, `RESTIC_KEEP_*`). `.tgz` remains available as a
+  fallback when restic isn't configured.
+- `vpsctl backup init` creates the repository password (`~/vps/etc/restic.pass`,
+  0600) and the repository.
 
-### Corrigido
+### Fixed
 
-- `restic backup` sai com código **3** no Android (xattr negado em `/data`) mesmo
-  salvando o snapshot; era tratado como falha e o `.tgz` rodava por cima.
-- Retenção por idade (`rclone delete --min-age`) nunca toca no repositório
-  restic — faria o backup inteiro desaparecer. O `prune` do restic poda.
-- `prune` passou a rodar só aos domingos (reescreve pacotes, ~1 min).
+- `restic backup` exits with code **3** on Android (xattr denied under `/data`) even
+  while saving the snapshot; it was treated as a failure and `.tgz` ran over it.
+- Age-based retention (`rclone delete --min-age`) never touches the restic
+  repository — it would make the whole backup disappear. restic's `prune` prunes.
+- `prune` now runs only on Sundays (rewrites packs, ~1 min).
 
-### Medido
+### Measured
 
-Dois snapshots completos do mesmo conteúdo no Drive: **1,754 MiB → 1,813 MiB**
-(59 KB de diferença) para 3,47 MiB de dados. No modo `.tgz` seriam 1,7 MB por
-dia, para sempre.
+Two complete snapshots of the same content on Drive: **1.754 MiB → 1.813 MiB**
+(59 KB difference) for 3.47 MiB of data. In `.tgz` mode it would be 1.7 MB per
+day, forever.
 
 ## [1.0.0] — 2026-12-13
 
-Primeira versão considerada estável: o kit instalou, publicou com domínio,
-migrou um app real de outro provedor e está rodando 24/7 no Fold.
+First version considered stable: the kit installed, published with a domain,
+migrated a real app from another provider and is running 24/7 on the Fold.
 
-### Adicionado
+### Added
 
-- **Backup diário automático** pelo watchdog (sem `cron`, que morre no Android):
-  um `.tgz` por dia com bancos (`pg_dump`), `/srv` dos projetos, configs da borda
-  e `segredos.tgz` (túnel, tailnet, SSH) para restore completo.
-- **Envio para o Google Drive** por `rclone` (`RCLONE_REMOTE`), com retenção de
-  `BACKUP_DIAS` nos dois lados.
-- **Vigia no `doctor`**: acusa `✖` se o backup local ou o envio passarem de 48 h
-  sem sucesso.
+- **Automatic daily backup** by the watchdog (no `cron`, which dies on Android):
+  one `.tgz` per day with databases (`pg_dump`), projects' `/srv`, edge configs
+  and `segredos.tgz` (tunnel, tailnet, SSH) for a complete restore.
+- **Upload to Google Drive** via `rclone` (`RCLONE_REMOTE`), with
+  `BACKUP_DIAS` retention on both sides.
+- **Watchdog in `doctor`**: flags `✖` if the local backup or the upload goes over 48 h
+  without success.
 - `vpsctl backup [agora|status|drive]`.
-- **Tailscale Funnel** (`vpsctl publico/privado`) e **túnel rápido** temporário
-  (`vpsctl rapido`), para publicar sem domínio.
-- `docs/AGENTES.md`: contrato operacional com invariantes, receitas e
-  diagnóstico por sintoma.
-- `AGENTS.md` na raiz e `examples/app-node/` (API + SPA na mesma porta).
-- `vps-boot.sh`: ordem de subida (SSH → bancos → túnel → watchdog).
+- **Tailscale Funnel** (`vpsctl publico/privado`) and a temporary **quick tunnel**
+  (`vpsctl rapido`), to publish without a domain.
+- `docs/AGENTES.md`: operational contract with invariants, recipes and
+  diagnostics by symptom.
+- Root `AGENTS.md` and `examples/app-node/` (API + SPA on the same port).
+- `vps-boot.sh`: boot order (SSH → databases → tunnel → watchdog).
 
-### Corrigido (achados rodando de verdade)
+### Fixed (findings from running it for real)
 
-- `initdb` travava em `selecting default max_connections` quando o processo vinha
-  do `adb` (domínio SELinux `runas_app`).
-- `unix_socket_directories` em `/tmp` matava o Postgres no Android
+- `initdb` hung on `selecting default max_connections` when the process came
+  from `adb` (SELinux domain `runas_app`).
+- `unix_socket_directories` in `/tmp` killed Postgres on Android
   (`could not create lock file`).
-- `START_CMD` sem aspas fazia o supervisor executar o `.py` (`exit 127/2`).
-- `cloudflared` sem `proot -b` (resolv.conf) e sem `SSL_CERT_FILE` não resolvia
-  DNS nem confiava no certificado.
-- `metrics:` na config do túnel causava `bind: address already in use` → site em
+- Unquoted `START_CMD` made supervisor execute the `.py` (`exit 127/2`).
+- `cloudflared` without `proot -b` (resolv.conf) and without `SSL_CERT_FILE` couldn't
+  resolve DNS or trust the certificate.
+- `metrics:` in the tunnel config caused `bind: address already in use` → site on
   `530`.
-- `env -u TUNNEL_NAME` necessário, senão o binário tentava túnel nomeado
+- `env -u TUNNEL_NAME` required, otherwise the binary tried a named tunnel
   (`Error locating origin cert`).
-- Funnel remove o prefixo do caminho: rotear por caminho no Caddy não funciona;
-  cada rota aponta para a porta do projeto, e estático ganha Caddy próprio.
-- `doctor` com `termux-battery-status` pendurava fora do app (`timeout`).
+- Funnel strips the path prefix: routing by path in Caddy doesn't work;
+  each route points to the project port, and static gets its own Caddy.
+- `doctor` with `termux-battery-status` hung outside the app (`timeout`).
 
-### Notas
+### Notes
 
-- Acesso direto por port forwarding exige IPv4 público; em CGNAT (WAN em
-  `100.64.0.0/10`) só túnel funciona.
-- O `rclone` avisa que o `client_id` compartilhado será fortemente limitado a
-  partir de abril/2027 — criar um próprio é recomendado antes disso.
+- Direct access via port forwarding requires public IPv4; on CGNAT (WAN in
+  `100.64.0.0/10`) only a tunnel works.
+- `rclone` warns that the shared `client_id` will be heavily rate-limited starting
+  April/2027 — creating your own is recommended before then.

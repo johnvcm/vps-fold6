@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="dark">
-<title>Fold · Painel</title>
+<title>Fold Dashboard</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-192.png">
 <style>
@@ -31,7 +31,7 @@
   }
   body.idle { cursor: none; }
 
-  /* ---- abertura (um toque para fullscreen + manter tela ligada) ---- */
+  /* ---- intro (one tap for fullscreen + keep screen awake) ---- */
   .inicio {
     position: fixed; inset: 0; z-index: 10; display: grid; place-items: center;
     background: #000; padding: 32px; text-align: center; transition: opacity .35s ease;
@@ -47,16 +47,16 @@
   }
   .inicio small { display: block; margin-top: 18px; color: var(--faint); font-size: 12.5px; }
 
-  /* ================================================================ painel
-     O layout usa a altura inteira da tela (100dvh). No ecrã frontal do Fold
-     (retrato estreito) tudo empilha e as listas de projetos/processos dividem
-     a sobra; no dobrável aberto vira grade de 4 colunas. */
+  /* ================================================================ dashboard
+     The layout uses the full screen height (100dvh). On the Fold's cover screen
+     (narrow portrait) everything stacks and the projects/processes lists share
+     the leftover space; on the unfolded device it becomes a 4-column grid. */
   .painel {
     height: 100dvh;
     max-width: 1180px;
     margin: 0 auto;
-    /* O furo da câmera do Fold fica no topo central (tela de capa): reserva
-       uma faixa escura no alto para nenhum número passar por baixo dele. */
+    /* The Fold's camera cutout sits at top center (cover screen): reserve
+       a dark strip at the top so no number falls underneath it. */
     padding: max(42px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
              max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
     display: grid;
@@ -118,7 +118,7 @@
   .barra > i.sky { background: var(--sky); }
   .barra > i.lilac { background: var(--lilac); }
 
-  /* ---- topo / relógio ---- */
+  /* ---- header / clock ---- */
   .topo {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -137,7 +137,7 @@
   .lado .data { font-size: clamp(12px, 3.3vw, 15px); color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mais { grid-area: mais; margin: 4px 0 0; font-size: clamp(11px, 3vw, 13px); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  /* ---- bateria ---- */
+  /* ---- battery ---- */
   .bateria-topo { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex: 1; min-height: 0; }
   .bat-grande { font-size: clamp(50px, 15.5vw, 76px); font-weight: 680; letter-spacing: -0.04em; line-height: .9; }
   .bat-grande span { font-size: .42em; font-weight: 550; color: var(--dim); margin-left: 1px; }
@@ -146,7 +146,7 @@
   .bat-info .sub { margin: 4px 0 0; font-size: clamp(11.5px, 3.1vw, 13.5px); color: var(--dim); white-space: nowrap; }
   .bateria .barra { margin-top: 8px; height: 5px; }
 
-  /* ---- cpu / núcleos ---- */
+  /* ---- cpu / cores ---- */
   .cpu-uso { display: inline-flex; align-items: baseline; gap: 12px; }
   .cpu-uso #cpuUso { font-size: clamp(30px, 8.6vw, 42px); font-weight: 680; letter-spacing: -0.03em; line-height: 1; }
   .cpu-uso #cpuUso span { font-size: .5em; color: var(--dim); font-weight: 550; }
@@ -159,13 +159,13 @@
   .nucleo .u { font-size: clamp(19px, 5.6vw, 25px); font-weight: 650; line-height: 1; letter-spacing: -0.02em; white-space: nowrap; }
   .nucleo .u span { font-size: .6em; color: var(--dim); font-weight: 550; }
 
-  /* ---- temperaturas ---- */
+  /* ---- temperatures ---- */
   .tempos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; flex: 1; align-items: center; }
   .tempo { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .tempo .n { font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tempo .v { font-size: clamp(22px, 6.6vw, 30px); font-weight: 650; letter-spacing: -0.02em; }
 
-  /* ---- projetos ---- */
+  /* ---- projects ---- */
   .projetos-lista { display: flex; flex-direction: column; justify-content: space-evenly; flex: 1; min-height: 0; overflow: hidden; }
   .projeto { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px solid #110e14; min-width: 0; }
   .projeto:last-child { border-bottom: 0; }
@@ -180,7 +180,7 @@
   .chip .ponto { width: 6px; height: 6px; box-shadow: none; }
   .chip b { font-weight: 550; color: var(--faint); }
 
-  /* ---- sistema (RAM / disco / backup) ---- */
+  /* ---- system (RAM / disk / backup) ---- */
   .sistema-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; flex: 1; align-content: center; }
   .sis { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .sis .n { font-size: 11px; color: var(--faint); }
@@ -189,7 +189,7 @@
   .sis .d { font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sis .barra { margin-top: 2px; height: 3px; }
 
-  /* ---- processos ---- */
+  /* ---- processes ---- */
   .processos-lista { display: flex; flex-direction: column; justify-content: space-evenly; flex: 1; min-height: 0; overflow: hidden; }
   .proc { display: flex; align-items: baseline; gap: 10px; padding: 2.5px 0; border-bottom: 1px solid #110e14; min-width: 0; }
   .proc:last-child { border-bottom: 0; }
@@ -197,7 +197,7 @@
   .proc .mem { flex: none; font-size: 13px; color: var(--dim); }
   .proc .cpu-uso { flex: none; width: 48px; text-align: right; font-size: 12px; color: var(--faint); }
 
-  /* ---- rodapé ---- */
+  /* ---- footer ---- */
   .rodape { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--faint); font-size: 11px; border-top: 1px solid var(--line); padding-top: 5px; }
   .rodape .dir { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
   .btn-tela {
@@ -207,9 +207,9 @@
   }
   .btn-tela:active { background: #2a232f; }
 
-  /* ================================================================ dobrável aberto
-     A partir de 640 px de largura (Fold aberto, retrato ou paisagem) vira grade
-     de 4 colunas usando a altura toda. */
+  /* ================================================================ unfolded
+     From 640 px width (Fold unfolded, portrait or landscape) it becomes a
+     4-column grid using the full height. */
   @media (min-width: 640px) {
     .painel {
       padding: max(14px, env(safe-area-inset-top)) 22px max(10px, env(safe-area-inset-bottom));
@@ -244,7 +244,7 @@
     .processos-lista .proc:nth-child(n+5) { display: flex; }
   }
 
-  /* Paisagem no Fold aberto e telas largas: 8 núcleos numa linha só. */
+  /* Landscape on the unfolded Fold and wide screens: 8 cores in a single row. */
   @media (min-width: 800px) {
     .nucleos { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
     .nucleo { padding: 5px 5px 6px; }
@@ -252,7 +252,7 @@
     .nucleo .u { font-size: clamp(14px, 2.2vw, 19px); }
   }
 
-  /* Paisagem no Fold aberto (841x673): mais baixo — aperta espaços e fontes. */
+  /* Landscape on the unfolded Fold (841x673): shorter — tightens spacing and fonts. */
   @media (min-width: 640px) and (max-height: 720px) {
     .painel { gap: 8px 20px; padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: max(6px, env(safe-area-inset-bottom)); }
     .card { padding-top: 5px; }
@@ -280,8 +280,8 @@
   @media (max-width: 639px) and (max-height: 1000px) {
     .processos-lista .proc:nth-child(n+4) { display: none; }
   }
-  /* Telas medianas de capa (ex.: 390x844): compacta o suficiente para os
-     processos aparecerem e nada ficar clipado. */
+  /* Medium cover screens (e.g. 390x844): compact enough for the
+     processes to show up and nothing to get clipped. */
   @media (max-width: 639px) and (max-height: 1000px) {
     .painel { gap: 5px 10px; padding-top: max(38px, env(safe-area-inset-top)); }
     .card { padding-top: 4px; }
@@ -303,9 +303,10 @@
     .rodape { padding-top: 3px; }
   }
 
-  /* Telas muito baixas (navegador com barra): garante que nada corte. */
+  /* Very short screens (browser with bar): ensures nothing gets cut off. */
   @media (max-height: 800px) and (max-width: 639px) {
     .processos-lista .proc:nth-child(n+3) { display: none; }
+    .projeto-mais { display: none; }
     .painel { gap: 5px 10px; padding-top: max(38px, env(safe-area-inset-top)); }
     .card { padding-top: 5px; }
     .rotulo { margin-bottom: 3px; }
@@ -320,11 +321,11 @@
 
 <div class="inicio" id="inicio">
   <div>
-    <div class="olho">Painel do Fold</div>
-    <h1>Stats do servidor</h1>
-    <p>Um toque para tela cheia e manter a tela acesa enquanto o painel estiver aberto.</p>
-    <button id="acender" type="button">Acender</button>
-    <small>Para sair, use o gesto de voltar do Android.</small>
+    <div class="olho">Fold Dashboard</div>
+    <h1>Server stats</h1>
+    <p>One tap for fullscreen and to keep the screen awake while the dashboard is open.</p>
+    <button id="acender" type="button">Turn on</button>
+    <small>To exit, use the Android back gesture.</small>
   </div>
 </div>
 
@@ -339,7 +340,7 @@
   </header>
 
   <section class="card bateria">
-    <div class="rotulo">Bateria</div>
+    <div class="rotulo">Battery</div>
     <div class="bateria-topo">
       <div class="bat-grande" id="batPct">—</div>
       <div class="bat-info">
@@ -352,38 +353,38 @@
 
   <section class="card cpu">
     <div class="linha-rotulo">
-      <span class="rotulo">Processador · núcleos</span>
+      <span class="rotulo">Processor · cores</span>
       <span class="cpu-uso"><span id="cpuUso">—<span>%</span></span></span>
     </div>
     <div class="nucleos" id="nucleos"></div>
   </section>
 
   <section class="card temperaturas">
-    <div class="rotulo">Temperaturas</div>
+    <div class="rotulo">Temperatures</div>
     <div class="tempos" id="tempos"></div>
   </section>
 
   <section class="card projetos">
-    <div class="rotulo">Projetos no servidor</div>
+    <div class="rotulo">Projects on server</div>
     <div class="projetos-lista" id="projetos"></div>
     <div class="base-linha" id="base"></div>
   </section>
 
   <section class="card sistema">
-    <div class="rotulo">Sistema</div>
+    <div class="rotulo">System</div>
     <div class="sistema-grade" id="sistema"></div>
   </section>
 
   <section class="card processos">
-    <div class="rotulo">Processos · memória</div>
+    <div class="rotulo">Processes · memory</div>
     <div class="processos-lista" id="processos"></div>
   </section>
 
   <footer class="rodape">
-    <span id="atualizado">conectando…</span>
+    <span id="atualizado">connecting…</span>
     <span class="dir">
-      <button type="button" id="telaCheia" class="btn-tela">⛶ Tela cheia</button>
-      <i class="ponto" id="pontoTela"></i><span id="telaEstado">tela</span>
+      <button type="button" id="telaCheia" class="btn-tela">⛶ Fullscreen</button>
+      <i class="ponto" id="pontoTela"></i><span id="telaEstado">screen</span>
     </span>
   </footer>
 </main>
@@ -393,22 +394,22 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var FUSO = "America/Sao_Paulo";
-  var SAUDE = { GOOD: "boa", OVERHEAT: "superaquecendo", DEAD: "ruim", OVER_VOLTAGE: "sobretensão", COLD: "fria", UNKNOWN_GOOD: "—" };
-  var NOME_CURTO = { "Túnel Cloudflare": "Túnel" };
+  var SAUDE = { GOOD: "good", OVERHEAT: "overheating", DEAD: "bad", OVER_VOLTAGE: "overvoltage", COLD: "cold", UNKNOWN_GOOD: "—" };
+  var NOME_CURTO = { "Cloudflare Tunnel": "Tunnel" };
   var ultimoDados = null;
   var ultimoRecebido = 0;
   var wakeLock = null;
   var paginaCarregada = null;
 
-  // Horário de Brasília SEMPRE (o aparelho está em GMT): Intl com fuso explícito.
-  var fmtHora = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, hour: "2-digit", minute: "2-digit", hour12: false });
-  var fmtSeg = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, second: "2-digit" });
-  var fmtDia = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, weekday: "long" });
-  var fmtData = new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit", year: "numeric" });
+  // Always Brasília time (the device is in GMT): Intl with explicit timezone.
+  var fmtHora = new Intl.DateTimeFormat("en-US", { timeZone: FUSO, hour: "2-digit", minute: "2-digit", hour12: false });
+  var fmtSeg = new Intl.DateTimeFormat("en-US", { timeZone: FUSO, second: "2-digit" });
+  var fmtDia = new Intl.DateTimeFormat("en-US", { timeZone: FUSO, weekday: "long" });
+  var fmtData = new Intl.DateTimeFormat("en-US", { timeZone: FUSO, day: "2-digit", month: "2-digit", year: "numeric" });
 
   function num(v, casas) {
     if (v === null || v === undefined || isNaN(v)) return "—";
-    return Number(v).toLocaleString("pt-BR", { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 });
+    return Number(v).toLocaleString("en-US", { minimumFractionDigits: casas || 0, maximumFractionDigits: casas || 0 });
   }
   function limpar(el) { while (el.firstChild) el.removeChild(el.firstChild); }
   function el(tag, classe, texto) {
@@ -420,7 +421,7 @@
   function classeUso(v) { return v === null || v === undefined ? "ok" : v >= 85 ? "bad" : v >= 60 ? "warn" : "ok"; }
   function classeTemp(v) { return v >= 60 ? "bad" : v >= 50 ? "warn" : ""; }
 
-  // ---------------------------------------------------------------- relógio (Brasília)
+  // ---------------------------------------------------------------- clock (Brasília)
   function relogio() {
     var agora = new Date();
     var h = fmtHora.format(agora).replace(":", ":");
@@ -433,7 +434,7 @@
   setInterval(relogio, 1000);
   relogio();
 
-  // ---------------------------------------------------------------- pintar
+  // ---------------------------------------------------------------- render
   function pintar(d) {
     if (d.pagina) {
       if (paginaCarregada === null) paginaCarregada = d.pagina;
@@ -442,14 +443,14 @@
     ultimoDados = d;
     ultimoRecebido = Date.now();
 
-    // sistema (linha do topo)
+    // system (top line)
     var s = d.sistema || {};
     var mais = [];
-    if (s.uptime) mais.push("no ar há " + s.uptime);
-    if (s.load && s.load.length) mais.push("carga " + num(s.load[0], 1) + " · " + num(s.load[1], 1) + " · " + num(s.load[2], 1));
+    if (s.uptime) mais.push("up for " + s.uptime);
+    if (s.load && s.load.length) mais.push("load " + num(s.load[0], 1) + " · " + num(s.load[1], 1) + " · " + num(s.load[2], 1));
     $("mais").textContent = mais.join("  ·  ") || "\u00a0";
 
-    // bateria
+    // battery
     var b = d.bateria;
     if (b) {
       $("batPct").innerHTML = num(b.percentual) + "<span>%</span>";
@@ -461,15 +462,15 @@
       var sub = [];
       if (b.temperatura !== null && b.temperatura !== undefined) sub.push(num(b.temperatura, 1) + " °C");
       if (b.voltagem) sub.push(num(b.voltagem, 2) + " V");
-      if (b.saude && SAUDE[b.saude]) sub.push("saúde " + SAUDE[b.saude]);
+      if (b.saude && SAUDE[b.saude]) sub.push("health " + SAUDE[b.saude]);
       $("batSub").textContent = sub.join("  ·  ") || "\u00a0";
     } else {
       $("batPct").innerHTML = "—";
-      $("batStatus").textContent = "sem leitura";
+      $("batStatus").textContent = "no reading";
       $("batSub").textContent = "\u00a0";
     }
 
-    // processador: total + 8 núcleos (uso e frequência atuais)
+    // processor: total + 8 cores (current usage and frequency)
     var cpu = d.cpu || {};
     var uso = cpu.uso;
     $("cpuUso").innerHTML = (uso === null || uso === undefined ? "—" : num(uso, 0)) + "<span>%</span>";
@@ -494,7 +495,7 @@
       nc.appendChild(box);
     });
 
-    // temperaturas
+    // temperatures
     var tp = $("tempos");
     limpar(tp);
     (d.temperaturas || []).forEach(function (t) {
@@ -503,14 +504,14 @@
       box.appendChild(el("span", "v " + classeTemp(t.celsius), num(t.celsius, 1) + "°"));
       tp.appendChild(box);
     });
-    if (!tp.firstChild) tp.appendChild(el("p", "vazio", "sem zonas térmicas"));
+    if (!tp.firstChild) tp.appendChild(el("p", "vazio", "no thermal zones"));
 
-    // projetos e serviços de base
+    // projects and base services
     var servicos = d.servicos || [];
     var pj = $("projetos");
     limpar(pj);
-    // Projetos ordenados pelo uso: mais requisições no último minuto primeiro,
-    // depois CPU, memória e nome. Quem está sendo usado sobe para o topo.
+    // Projects sorted by usage: most requests in the last minute first,
+    // then CPU, memory and name. Whatever is being used moves to the top.
     var apps = servicos.filter(function (x) { return x.grupo === "app"; });
     apps.sort(function (a, b) {
       return (b.requisicoes1min || 0) - (a.requisicoes1min || 0) ||
@@ -518,59 +519,70 @@
         (b.memMb || 0) - (a.memMb || 0) ||
         String(a.nome).localeCompare(String(b.nome));
     });
-    if (!apps.length) pj.appendChild(el("p", "vazio", "nenhum projeto cadastrado"));
-    apps.forEach(function (x) {
+    if (!apps.length) pj.appendChild(el("p", "vazio", "no projects registered"));
+    // Show as many projects as fit (4 on the cover screen, 6 when unfolded);
+    // the rest collapse into "+N more" but keep being counted.
+    var limiteProjetos = window.innerWidth < 640 ? 4 : 6;
+    var visiveis = apps.slice(0, limiteProjetos);
+    visiveis.forEach(function (x) {
       var estado = x.estado;
-      var cls = estado === "up" ? "ok" : estado === "sem-resposta" ? "warn" : estado === "down" ? "bad" : "";
+      var cls = estado === "up" ? "ok" : estado === "no-response" ? "warn" : estado === "down" ? "bad" : "";
       var row = el("div", "projeto");
       var req = x.requisicoes1min || 0;
       var mem = x.memMb || 0;
       var cpu = x.cpu || 0;
       var lat = x.respostaMs !== null && x.respostaMs !== undefined ? num(x.respostaMs, 0) + " ms" : "";
       var detalhes = [];
-      if (estado !== "estatico") {
+      if (estado !== "static") {
         detalhes.push(num(cpu, cpu >= 10 ? 0 : 1) + "%");
         detalhes.push(num(mem, 0) + " MB");
       }
       if (lat) detalhes.push(lat);
       row.title = x.nome +
-        " · " + (estado === "up" ? "no ar" : estado === "down" ? "fora do ar" : estado === "estatico" ? "estático" : "sem resposta") +
-        " · " + req + " req/min" + ((x.erros1min || 0) > 0 ? " · " + x.erros1min + " erros 5xx/min" : "") +
+        " · " + (estado === "up" ? "up" : estado === "down" ? "down" : estado === "static" ? "static" : "no response") +
+        " · " + req + " req/min" + ((x.erros1min || 0) > 0 ? " · " + x.erros1min + " 5xx errors/min" : "") +
         " · " + detalhes.join(" · ");
       row.appendChild(el("i", "ponto " + cls));
       var nb = el("div", "nome-box");
       nb.appendChild(el("span", "nome", x.nome));
-      nb.appendChild(el("span", "dominio", x.dominio || (x.tipo === "static" ? "arquivos estáticos" : "")));
+      nb.appendChild(el("span", "dominio", x.dominio || (x.tipo === "static" ? "static files" : "")));
       row.appendChild(nb);
       var dir = el("div", "dir");
       var principal, classePrincipal = "ms";
-      if (estado === "down") { principal = "fora"; classePrincipal = "ms bad"; }
-      else if (estado === "sem-resposta") { principal = "sem resp."; classePrincipal = "ms warn"; }
-      else if (estado === "estatico") { principal = req > 0 ? req + " req/min" : "estático"; classePrincipal = "ms" + (req > 0 ? " ativo" : " vazio"); }
+      if (estado === "down") { principal = "down"; classePrincipal = "ms bad"; }
+      else if (estado === "no-response") { principal = "no resp."; classePrincipal = "ms warn"; }
+      else if (estado === "static") { principal = req > 0 ? req + " req/min" : "static"; classePrincipal = "ms" + (req > 0 ? " ativo" : " vazio"); }
       else if (req > 0) { principal = req + " req/min"; classePrincipal = "ms ativo"; }
-      else { principal = "em espera"; classePrincipal = "ms vazio"; }
+      else { principal = "idle"; classePrincipal = "ms vazio"; }
       dir.appendChild(el("span", classePrincipal, principal));
-      var secundario = estado === "down" || estado === "sem-resposta" || estado === "estatico"
-        ? (x.porta ? "porta " + x.porta : "")
+      var secundario = estado === "down" || estado === "no-response" || estado === "static"
+        ? (x.porta ? "port " + x.porta : "")
         : detalhes.join(" · ");
       dir.appendChild(el("span", "porta", secundario));
       row.appendChild(dir);
       pj.appendChild(row);
     });
+    var ocultos = apps.length - visiveis.length;
+    if (ocultos > 0) {
+      var nomesOcultos = apps.slice(limiteProjetos).map(function (x) { return x.nome; }).join(", ");
+      var mais = el("div", "projeto-mais", "+ " + ocultos + (ocultos === 1 ? " more project" : " more projects") + " (" + nomesOcultos + ")");
+      mais.title = nomesOcultos;
+      pj.appendChild(mais);
+    }
     var bl = $("base");
     limpar(bl);
     servicos.filter(function (x) { return x.grupo === "base"; }).forEach(function (x) {
       var estado = x.estado;
-      var cls = estado === "up" ? "ok" : estado === "sem-resposta" ? "warn" : estado === "down" ? "bad" : "";
+      var cls = estado === "up" ? "ok" : estado === "no-response" ? "warn" : estado === "down" ? "bad" : "";
       var chip = el("span", "chip", "");
       chip.appendChild(el("i", "ponto " + cls));
       chip.appendChild(el("span", "", NOME_CURTO[x.nome] || x.nome));
-      var extra = estado === "up" ? (x.respostaMs !== null && x.respostaMs !== undefined ? num(x.respostaMs, 0) + " ms" : "ok") : estado === "down" ? "fora" : "—";
+      var extra = estado === "up" ? (x.respostaMs !== null && x.respostaMs !== undefined ? num(x.respostaMs, 0) + " ms" : "ok") : estado === "down" ? "down" : "—";
       chip.appendChild(el("b", "", extra));
       bl.appendChild(chip);
     });
 
-    // sistema: memória, armazenamento, backup
+    // system: memory, storage, backup
     var m = d.memoria || {};
     var a = d.armazenamento || {};
     var bk = d.backup || {};
@@ -578,18 +590,18 @@
     limpar(sis);
 
     var cMem = el("div", "sis");
-    cMem.appendChild(el("span", "n", "Memória"));
+    cMem.appendChild(el("span", "n", "Memory"));
     var vMem = el("span", "v"); vMem.innerHTML = num(m.percentual, 0) + "<span>%</span>";
     cMem.appendChild(vMem);
-    cMem.appendChild(el("span", "d", num((m.usadoMb || 0) / 1024, 1) + " de " + num((m.totalMb || 0) / 1024, 1) + " GB"));
+    cMem.appendChild(el("span", "d", num((m.usadoMb || 0) / 1024, 1) + " of " + num((m.totalMb || 0) / 1024, 1) + " GB"));
     var bMem = el("div", "barra"); var fMem = el("i", "sky"); fMem.style.width = Math.max(0, Math.min(100, m.percentual || 0)) + "%"; bMem.appendChild(fMem); cMem.appendChild(bMem);
     sis.appendChild(cMem);
 
     var cDisco = el("div", "sis");
-    cDisco.appendChild(el("span", "n", "Armazenamento"));
+    cDisco.appendChild(el("span", "n", "Storage"));
     var vDisco = el("span", "v"); vDisco.innerHTML = num(a.percentual, 0) + "<span>%</span>";
     cDisco.appendChild(vDisco);
-    cDisco.appendChild(el("span", "d", num(a.livreGb) + " GB livres"));
+    cDisco.appendChild(el("span", "d", num(a.livreGb) + " GB free"));
     var bDisco = el("div", "barra"); var fDisco = el("i", "lilac"); fDisco.style.width = Math.max(2, Math.min(100, a.percentual || 0)) + "%"; bDisco.appendChild(fDisco); cDisco.appendChild(bDisco);
     sis.appendChild(cDisco);
 
@@ -597,12 +609,12 @@
     cBack.appendChild(el("span", "n", "Backup"));
     var idade = bk.idadeHoras;
     var vBack = el("span", "v " + (idade === null || idade === undefined ? "bad" : bk.ok ? "ok" : "bad"));
-    vBack.textContent = idade === null || idade === undefined ? "nunca" : (idade < 1 ? "agora" : idade + " h");
+    vBack.textContent = idade === null || idade === undefined ? "never" : (idade < 1 ? "now" : idade + " h");
     cBack.appendChild(vBack);
-    cBack.appendChild(el("span", "d", idade === null || idade === undefined ? "sem registro" : (bk.ok ? "em dia" : "atrasado") + (bk.ultimoDia ? " · " + bk.ultimoDia.slice(8, 10) + "/" + bk.ultimoDia.slice(5, 7) : "")));
+    cBack.appendChild(el("span", "d", idade === null || idade === undefined ? "no record" : (bk.ok ? "up to date" : "overdue") + (bk.ultimoDia ? " · " + bk.ultimoDia.slice(8, 10) + "/" + bk.ultimoDia.slice(5, 7) : "")));
     sis.appendChild(cBack);
 
-    // processos
+    // processes
     var pr = $("processos");
     limpar(pr);
     (d.processos || []).forEach(function (p) {
@@ -615,12 +627,12 @@
     if (!pr.firstChild) pr.appendChild(el("p", "vazio", "—"));
   }
 
-  // ---------------------------------------------------------------- dados
+  // ---------------------------------------------------------------- data
   function atualizarIdade() {
     var rod = $("atualizado");
-    if (!ultimoRecebido) { rod.textContent = "conectando…"; return; }
+    if (!ultimoRecebido) { rod.textContent = "connecting…"; return; }
     var s = Math.max(0, Math.round((Date.now() - ultimoRecebido) / 1000));
-    rod.textContent = s <= 1 ? "atualizado agora" : s > 15 ? "sem sinal há " + s + " s" : "atualizado há " + s + " s";
+    rod.textContent = s <= 1 ? "updated just now" : s > 15 ? "no signal for " + s + " s" : "updated " + s + " s ago";
     rod.className = s > 15 ? "bad" : "";
   }
   setInterval(atualizarIdade, 1000);
@@ -629,20 +641,20 @@
     fetch("/__vps/stats.json?t=" + Date.now(), { cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("http"); return r.json(); })
       .then(pintar)
-      .catch(function () { /* mantém o último quadro; o rodapé denuncia o atraso */ })
+      .catch(function () { /* keeps the last frame; the footer reports the delay */ })
       .then(function () { setTimeout(buscar, 2000); });
   }
   buscar();
 
-  // ---------------------------------------------------------------- tela ligada
+  // ---------------------------------------------------------------- screen awake
   function pontoTela() {
     var ativo = Boolean(wakeLock);
     $("pontoTela").className = "ponto " + (ativo ? "ok" : "warn");
-    $("telaEstado").textContent = ativo ? "tela acesa" : "tela normal";
+    $("telaEstado").textContent = ativo ? "screen awake" : "screen normal";
   }
   var CHAVE_ACORDADO = "painel-acordado";
   function pedirTela() {
-    if (!("wakeLock" in navigator)) { pontoTela(); return Promise.reject(new Error("sem wakeLock")); }
+    if (!("wakeLock" in navigator)) { pontoTela(); return Promise.reject(new Error("no wakeLock")); }
     return navigator.wakeLock.request("screen").then(function (lock) {
       wakeLock = lock;
       pontoTela();
@@ -661,7 +673,7 @@
     try {
       var p = fn.call(raiz);
       if (p && p.catch) p.catch(function () {});
-    } catch (e) { /* sem gesto ou sem suporte */ }
+    } catch (e) { /* no gesture or unsupported */ }
   }
   function atualizarBotaoTelaCheia() {
     $("telaCheia").style.display = emTelaCheia() ? "none" : "inline-flex";
@@ -699,9 +711,9 @@
     pedirTela().catch(function () { $("inicio").classList.remove("some"); });
   }
 
-  // Tocar em qualquer lugar do painel entra em tela cheia (o Chrome só permite
-  // requestFullscreen a partir de um gesto — por isso o evento é "click", não
-  // "pointerdown", que o Android não considera gesto para a Fullscreen API).
+  // Tapping anywhere on the dashboard enters fullscreen (Chrome only allows
+  // requestFullscreen from a gesture — that's why the event is "click", not
+  // "pointerdown", which Android does not consider a gesture for the Fullscreen API).
   document.addEventListener("click", function () {
     if (!emTelaCheia() && $("inicio").classList.contains("some")) pedirTelaCheia();
   });

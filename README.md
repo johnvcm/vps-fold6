@@ -1,198 +1,198 @@
-# VPS no Galaxy Z Fold 6
+# VPS on a Galaxy Z Fold 6
 
-[![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-2ea44f.svg)](LICENSE)
-[![Contribuições bem-vindas](https://img.shields.io/badge/contribui%C3%A7%C3%B5es-bem--vindas-4a2f63.svg)](CONTRIBUTING.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f.svg)](LICENSE)
+[![Contributions welcome](https://img.shields.io/badge/contributions-welcome-4a2f63.svg)](CONTRIBUTING.md)
 ![Termux + Android](https://img.shields.io/badge/Termux-Android-ffb454.svg)
 
-Servidor Linux pessoal rodando 24/7 num celular Android **sem root**, com isolamento por projeto (um container por app), HTTPS público e SSH de qualquer lugar. Roda tanto **seu código** quanto **imagens Docker prontas** (n8n, Gitea, MinIO, Uptime Kuma...).
+Personal Linux server running 24/7 on an Android phone **without root**, with per-project isolation (one container per app), public HTTPS and SSH from anywhere. Runs both **your code** and **ready-made Docker images** (n8n, Gitea, MinIO, Uptime Kuma...).
 
 ```
 Internet
- ├─ Tailscale (VPN)          → SSH, bancos, painéis internos
- └─ Cloudflare Tunnel        → sites e APIs públicas com HTTPS
+ ├─ Tailscale (VPN)          → SSH, databases, internal dashboards
+ └─ Cloudflare Tunnel        → public sites and APIs with HTTPS
         │
    [ Termux · Android 16 ]   wake-lock · sshd :8022 · watchdog
         │
-        ├─ Caddy :8080       roteia por Host, guarda /__vps/health
-        ├─ cloudflared       túnel de saída (sem abrir porta no roteador)
+        ├─ Caddy :8080       routes by Host, serves /__vps/health
+        ├─ cloudflared       outbound tunnel (no port opened on the router)
         │
-        ├─ postgres :5432 + redis :6379   nativos no Termux (1 banco por projeto)
+        ├─ postgres :5432 + redis :6379   native in Termux (1 database per project)
         │
         ├─ vps-sma/      Debian 12 + Python 3.12 + Supervisor
         ├─ vps-api/      Debian 12 + Node 22 + Supervisor
-        ├─ vps-n8n/      imagem Docker n8nio/n8n (entrypoint da própria imagem)
-        └─ vps-site/     estático servido pelo Caddy
+        ├─ vps-n8n/      Docker image n8nio/n8n (the image's own entrypoint)
+        └─ vps-site/     static, served by Caddy
 ```
 
-> **Projeto de código aberto (MIT).** Issues e PRs são bem-vindos — veja
-> [`CONTRIBUTING.md`](CONTRIBUTING.md). O kit mexe no boot e no SSH do seu
-> aparelho: leia a documentação antes e use por sua conta e risco (sem garantia).
+> **Open source project (MIT).** Issues and PRs are welcome — see
+> [`CONTRIBUTING.md`](CONTRIBUTING.md). The kit changes your phone's boot and
+> SSH: read the documentation first and use it at your own risk (no warranty).
 
 ---
 
-> **Automatizando com agente de IA?** Leia `docs/AGENTES.md` antes. Ele fixa as
-> regras que quebram o servidor de forma silenciosa (subir pelo app, segredos,
-> aspas no `app.env`, túnel) e traz o diagnóstico por sintoma.
+> **Automating with an AI agent?** Read `docs/AGENTES.md` first. It pins down
+> the rules that silently break the server (starting through the app, secrets,
+> quotes in `app.env`, tunnel) and provides diagnostics by symptom.
 
-## O que é e o que não é
+## What it is and what it isn't
 
-| Funciona bem | Não funciona |
+| Works well | Doesn't work |
 |---|---|
 | Node, Python, Go, Rust, PHP, Java (ARM64) | Docker Engine daemon / `docker compose` |
-| **Imagens Docker/OCI** (1 serviço por imagem) | stacks multi-container (compose) |
-| Postgres, Redis (nativos), MySQL, SQLite, MinIO | systemd, `systemctl` |
+| **Docker/OCI images** (1 service per image) | multi-container stacks (compose) |
+| Postgres, Redis (native), MySQL, SQLite, MinIO | systemd, `systemctl` |
 | APIs, sites, bots, webhooks, crons, jobs | `iptables`, WireGuard/OpenVPN server, `ping` |
 | Playwright/Chromium, ffmpeg, ImageMagick | Kubernetes, Elasticsearch, Kafka |
-| 3–5 projetos completos em paralelo | portas < 1024 (o proxy resolve) |
+| 3–5 complete projects in parallel | ports < 1024 (the proxy handles it) |
 
-**Regra prática:** o que é `código + banco de dados` roda — e qualquer **imagem Docker de um único serviço** também. O que depende de *orquestração de containers* ou de *recurso de kernel* não roda.
+**Rule of thumb:** anything that is `code + database` runs — and so does any **single-service Docker image**. What depends on *container orchestration* or *kernel features* doesn't run.
 
 ---
 
-## Antes de começar: preparar o Android (5 min)
+## Before you start: prepare Android (5 min)
 
-Sem isto, o Android mata o servidor em algumas horas. Faça na ordem.
+Without this, Android kills the server within a few hours. Do it in order.
 
-| Onde | O que fazer |
+| Where | What to do |
 |---|---|
-| Configurações → Sobre o telefone → Informações do software | toque **7×** em "Número de compilação" |
-| Configurações → Opções do desenvolvedor | ative **"Desativar restrições de processos filhos"** |
-| Configurações → Bateria → Proteção da bateria | selecione **Máximo** (trava em 80%) |
-| Configurações → Bateria → Limites de uso em segundo plano | **desative** "Suspender aplicativos não usados" |
-| Configurações → Aplicativos → Termux → Bateria | marque **Não restrito** |
-| Configurações → Tela | desative o Always On Display |
-| App **Termux:Boot** | **abrir uma vez** (sem isso o Android não envia o aviso de boot) |
+| Settings → About phone → Software information | tap **7×** on "Build number" |
+| Settings → Developer options | enable **"Disable child process restrictions"** |
+| Settings → Battery → Battery protection | select **Maximum** (caps at 80%) |
+| Settings → Battery → Background usage limits | **disable** "Put unused apps to sleep" |
+| Settings → Apps → Termux → Battery | check **Unrestricted** |
+| Settings → Display | turn off Always On Display |
+| **Termux:Boot** app | **open once** (without this Android doesn't send the boot broadcast) |
 
-Depois do Termux instalado, abra-o e rode:
+After installing Termux, open it and run:
 
 ```bash
-termux-wake-lock        # impede a CPU de dormir
+termux-wake-lock        # prevents the CPU from sleeping
 ```
 
-> Se o aparelho tiver PIN, após cada reboot o Android exige o desbloqueio antes de liberar o armazenamento. A tela frontal resolve isso em 2 segundos.
+> If the phone has a PIN, after each reboot Android requires an unlock before releasing storage. The cover screen handles that in 2 seconds.
 
 ---
 
-## Parte 1 — Termux (5 min)
+## Part 1 — Termux (5 min)
 
-Baixe **do GitHub oficial**, nunca da Play Store (a versão da loja está abandonada):
+Download **from the official GitHub**, never from the Play Store (the store version is abandoned):
 
 1. https://github.com/termux/termux-app/releases → `termux-app_v0.118.x+github-debug_arm64-v8a.apk`
 2. https://github.com/termux/termux-boot/releases → `termux-boot-app_v0.8.x.apk`
 
-Instale os dois e **abra o Termux:Boot uma vez** (ele só registra a permissão de boot quando é aberto).
+Install both and **open Termux:Boot once** (it only registers boot permission when opened).
 
-Opcional, para acesso privado de qualquer lugar:
+Optional, for private access from anywhere:
 
-3. **Tailscale** pela Play Store → entre na sua conta → ative a VPN → nas configurações do Android, marque **VPN sempre ativa**.
+3. **Tailscale** from the Play Store → sign in to your account → enable the VPN → in Android settings, enable **Always-on VPN**.
 
 ---
 
-## Parte 2 — instalar o kit (5–10 min)
+## Part 2 — install the kit (5–10 min)
 
-Leve a pasta `vps-fold6/` para o celular. Três jeitos:
+Get the `vps-fold6/` folder onto the phone. Three ways:
 
 ```bash
-# A) Google Drive (mais fácil)
-#    suba a pasta, instale o Drive no celular, baixe em Downloads
+# A) Google Drive (easiest)
+#    upload the folder, install Drive on the phone, download to Downloads
 termux-setup-storage
 cp -r ~/storage/downloads/vps-fold6 ~/
 
-# B) via git (se o kit estiver num repositório)
-pkg install -y git && git clone https://github.com/voce/vps-fold6.git ~/vps-fold6
+# B) via git (if the kit is in a repository)
+pkg install -y git && git clone https://github.com/youruser/vps-fold6.git ~/vps-fold6
 
-# C) via adb, do computador (com depuração USB ativa)
+# C) via adb, from the computer (with USB debugging enabled)
 adb push vps-fold6 /sdcard/Download/
 ```
 
-Instale:
+Install:
 
 ```bash
 cd ~/vps-fold6
 bash install.sh
 ```
 
-O instalador é **idempotente** (pode rodar de novo sem quebrar nada). Ele:
+The installer is **idempotent** (you can run it again without breaking anything). It:
 
-- instala `proot-distro`, `openssh`, `curl`, `git`
-- copia tudo para `~/vps`
-- baixa `caddy` e `cloudflared` (binários estáticos ARM64)
-- configura SSH na porta **8022** e pede sua chave pública
-- registra o boot automático em `~/.termux/boot/90-vps.sh`
-- sobe o watchdog
+- installs `proot-distro`, `openssh`, `curl`, `git`
+- copies everything to `~/vps`
+- downloads `caddy` and `cloudflared` (static ARM64 binaries)
+- sets up SSH on port **8022** and asks for your public key
+- registers automatic boot in `~/.termux/boot/90-vps.sh`
+- starts the watchdog
 
-Ao final ele imprime o IP local e a chave pública da máquina.
+At the end it prints the local IP and the machine's public key.
 
 ---
 
-## Parte 3 — validar
+## Part 3 — validate
 
 ```bash
 vpsctl doctor
 ```
 
-Tudo verde = pronto. Qualquer ✖ vem com a correção sugerida logo abaixo.
+All green = ready. Every ✖ comes with a suggested fix right below.
 
 ```bash
-vpsctl ls          # nenhum projeto ainda
-vpsctl edge        # caddy up, túnel "não configurado" (normal)
+vpsctl ls          # no projects yet
+vpsctl edge        # caddy up, tunnel "not configured" (normal)
 ```
 
 ---
 
-## Parte 4 — primeiro projeto
+## Part 4 — first project
 
-### Python (ex.: SMA-LAI)
+### Python (e.g. SMA-LAI)
 
 ```bash
-vpsctl new sma --tipo python --repo https://github.com/voce/sma.git
+vpsctl new sma --tipo python --repo https://github.com/youruser/sma.git
 ```
 
-Isso baixa a imagem `debian:12` e cria um container isolado chamado `vps-sma`
-(em `$PREFIX/var/lib/proot-distro/containers/vps-sma/`), com:
+This downloads the `debian:12` image and creates an isolated container named `vps-sma`
+(in `$PREFIX/var/lib/proot-distro/containers/vps-sma/`), with:
 
 - Python 3.12 + `uv`
-- Postgres e Redis **nativos no Termux** (compartilhados), com banco e usuário
-  exclusivos do projeto: `DATABASE_URL` e `REDIS_URL` chegam prontos em
-  `/etc/vps/banco.env`. Eles ficam fora do container porque dentro do proot o
-  `initdb` aborta (`data directory has wrong ownership`) — e assim cada app
-  custa ~80 MB menos de RAM.
-- Supervisor gerenciando o app (os bancos rodam nativos no Termux)
+- Postgres and Redis **native in Termux** (shared), with a database and user
+  exclusive to the project: `DATABASE_URL` and `REDIS_URL` arrive ready in
+  `/etc/vps/banco.env`. They stay outside the container because inside proot
+  `initdb` aborts (`data directory has wrong ownership`) — and that way each app
+  costs ~80 MB less RAM.
+- Supervisor managing the app (the databases run natively in Termux)
 
-**Quanto demora:** a primeira vez leva **20–40 min** — quase tudo é `apt` dentro
-do proot, que no celular é lento. Rode com a tela ligada e o carregador
-conectado. Da segunda vez em diante (imagem em cache) leva ~20 s.
+**How long it takes:** the first time takes **20–40 min** — almost all of it is `apt` inside
+proot, which is slow on a phone. Run it with the screen on and the charger connected. From the
+second time on (cached image) it takes ~20 s.
 
-Sem `--repo`, o projeto já nasce **respondendo**: um `app.py` (ou `index.js`)
-mínimo, só com a stdlib, devolve `{"ok": true}` na porta do projeto. `vpsctl
-doctor` mostra `✔ <nome>: porta 9001 escutando` e você tem algo de pé antes de
-escrever a primeira linha. Depois é só trocar o arquivo e rodar `vpsctl deploy`.
+Without `--repo`, the project is born **already responding**: a minimal `app.py` (or `index.js`),
+stdlib only, returns `{"ok": true}` on the project port. `vpsctl
+doctor` shows `✔ <name>: port 9001 listening` and you have something up before writing the
+first line. Then just replace the file and run `vpsctl deploy`.
 
-Ajuste o que o app precisa:
+Adjust what the app needs:
 
 ```bash
-vpsctl env sma      # edita /srv/app.env: BUILD_CMD, START_CMD, variáveis
-vpsctl deploy sma   # roda o build e reinicia
+vpsctl env sma      # edits /srv/app.env: BUILD_CMD, START_CMD, variables
+vpsctl deploy sma   # runs build and restarts
 vpsctl logs sma -f
 ```
 
 ### Node
 
 ```bash
-vpsctl new api --tipo node --repo https://github.com/voce/api.git
-vpsctl env api       # confirme START_CMD (padrão: node dist/index.js)
+vpsctl new api --tipo node --repo https://github.com/youruser/api.git
+vpsctl env api       # confirm START_CMD (default: node dist/index.js)
 vpsctl deploy api
 ```
 
-> **Atenção ao editar `/srv/app.env`:** os valores que têm espaço **precisam de
-> aspas** — `START_CMD="python3 /srv/app/app.py"`. Sem aspas o bash, ao ler o
-> arquivo, entende `START_CMD=python3` e tenta *executar* `/srv/app/app.py`
-> (erro `Permission denied` e o Supervisor reiniciando em loop). O `vpsctl new`
-> já grava com aspas; só cuide disso se editar à mão.
+> **Careful when editing `/srv/app.env`:** values with spaces **need quotes** —
+> `START_CMD="python3 /srv/app/app.py"`. Without quotes, bash reading the
+> file understands `START_CMD=python3` and tries to *run* `/srv/app/app.py`
+> (`Permission denied` error and Supervisor restarting in a loop). `vpsctl new`
+> already writes them quoted; only mind this if editing by hand.
 
-### Imagem Docker pronta (sem adaptar código)
+### Ready-made Docker image (no code adaptations)
 
-Qualquer imagem de **um serviço só** roda direto do Docker Hub / GHCR:
+Any **single-service** image runs straight from Docker Hub / GHCR:
 
 ```bash
 vpsctl new n8n  --imagem n8nio/n8n:latest --porta 5678
@@ -200,30 +200,30 @@ vpsctl new gitea --imagem gitea/gitea:latest --porta 3000
 vpsctl new minio --imagem minio/minio:latest  --porta 9000
 ```
 
-Aqui o container executa o **entrypoint da própria imagem**; você não instala
-nada dentro dele. A configuração fica em `~/vps/apps/<nome>/app.env`:
+Here the container runs the **image's own entrypoint**; you don't install
+anything inside it. Configuration lives in `~/vps/apps/<name>/app.env`:
 
 ```bash
 vpsctl env n8n
 #   IMAGE_PORT=5678
 #   IMAGE_ARGS=
-#   IMAGE_ENV="N8N_HOST=n8n.seudominio.com N8N_PORT=5678"
+#   IMAGE_ENV="N8N_HOST=n8n.example.com N8N_PORT=5678"
 #   IMAGE_BINDS="$HOME/vps/apps/n8n/data:/home/node/.n8n"
 vpsctl restart n8n
 ```
 
-> Imagens que escutam em porta privilegiada são redirecionadas pelo proot
-> (`80 → 2080`, `443 → 2443`, `22 → 2022`). O `vpsctl` já calcula a porta do
-> host sozinho — o `expose` aponta para ela.
+> Images that listen on privileged ports are redirected by proot
+> (`80 → 2080`, `443 → 2443`, `22 → 2022`). `vpsctl` computes the host
+> port by itself — `expose` points to it.
 
-### Estático (sem container, sem processo)
+### Static (no container, no process)
 
 ```bash
 vpsctl new site --tipo static
 rsync -av ./dist/ u0_aXXX@IP:~/vps/apps/site/site/
 ```
 
-### Sem banco
+### No database
 
 ```bash
 vpsctl new bot --tipo python --sem-db --sem-redis
@@ -231,175 +231,175 @@ vpsctl new bot --tipo python --sem-db --sem-redis
 
 ---
 
-## Parte 5 — publicar
+## Part 5 — publish
 
-### Acesso privado (Tailscale) — sempre funciona
+### Private access (Tailscale) — always works
 
-O mesmo Tailscale que publica os projetos também te dá acesso privado à máquina:
+The same Tailscale that publishes the projects also gives you private access to the machine:
 
 ```bash
-ssh -p 8022 u0_aXXX@100.x.y.z        # IP do Tailscale no painel (ou fold6.<tailnet>.ts.net)
+ssh -p 8022 u0_aXXX@100.x.y.z        # Tailscale IP in the dashboard (or fold6.<tailnet>.ts.net)
 ```
 
-Bancos e portas internas não escutam fora de `127.0.0.1` — acesse por túnel SSH:
+Databases and internal ports don't listen outside `127.0.0.1` — access them through an SSH tunnel:
 
 ```bash
 ssh -p 8022 -L 5433:127.0.0.1:5432 u0_aXXX@100.x.y.z
-# agora localhost:5433 no seu note é o Postgres do celular
+# now localhost:5433 on your laptop is the phone's Postgres
 ```
 
-### Público **sem conta nenhuma** (túnel rápido do Cloudflare)
+### Public **with no account at all** (Cloudflare quick tunnel)
 
 ```bash
-vpsctl rapido sma        # abre um túnel e imprime a URL
-vpsctl rapido            # mostra a URL atual
-vpsctl rapido off        # encerra
+vpsctl rapido sma        # opens a tunnel and prints the URL
+vpsctl rapido            # shows the current URL
+vpsctl rapido off        # shuts it down
 ```
 
-Zero conta, zero domínio, HTTPS válido. **A URL é aleatória e muda a cada
-reinício** do túnel — serve para webhook, demo para alguém ver agora, teste de
-integração. Não serve como endereço fixo: um webhook cadastrado em terceiro
-quebra quando a URL troca.
+Zero account, zero domain, valid HTTPS. **The URL is random and changes on every
+restart** of the tunnel — good for webhooks, a demo for someone to see right now, integration
+testing. Not suitable as a fixed address: a webhook registered with a third party
+breaks when the URL changes.
 
-> Cuidado escondido: o `cloudflared` lê a variável de ambiente `TUNNEL_NAME`
-> (que o kit usa para o túnel nomeado) e, se ela estiver definida, tenta criar um
-> túnel *nomeado* e falha com `Error locating origin cert`. O kit já isola isso
-> com `env -u TUNNEL_NAME -u TUNNEL_TOKEN`.
+> Hidden gotcha: `cloudflared` reads the `TUNNEL_NAME` environment variable
+> (which the kit uses for the named tunnel) and, if it is defined, tries to create a
+> *named* tunnel and fails with `Error locating origin cert`. The kit already isolates this
+> with `env -u TUNNEL_NAME -u TUNNEL_TOKEN`.
 
-### Público **sem domínio** (Tailscale Funnel) — recomendado se você não tem domínio
+### Public **without a domain** (Tailscale Funnel) — recommended if you don't have a domain
 
-Precisa de conta gratuita no Tailscale, nada mais.
+Needs a free Tailscale account, nothing more.
 
 ```bash
-vpsctl edge tailscale          # sobe o tailscaled e imprime o link de login
-# abra o link no navegador e entre (cria a conta na hora, sem cartão)
+vpsctl edge tailscale          # starts tailscaled and prints the login link
+# open the link in a browser and sign in (creates the account on the spot, no card)
 
-vpsctl publico sma /sma        # publica https://<host>.ts.net/sma
+vpsctl publico sma /sma        # publishes https://<host>.ts.net/sma
 vpsctl publico api /api
-vpsctl publico                 # lista as URLs
-vpsctl privado sma             # tira do ar
+vpsctl publico                 # lists the URLs
+vpsctl privado sma             # takes it offline
 ```
 
-A primeira vez o Tailscale pede para **habilitar o Funnel na tailnet** — o próprio
-comando imprime o link (`login.tailscale.com/f/funnel?node=...`). É um clique.
+The first time, Tailscale asks to **enable Funnel on the tailnet** — the command
+itself prints the link (`login.tailscale.com/f/funnel?node=...`). One click.
 
-O que você ganha: URL **fixa** (`https://fold6.seu-id.ts.net/sma`), HTTPS válido,
-acessível de qualquer lugar. O que você **não** ganha: subdomínio por projeto —
-por isso cada app fica num caminho.
+What you gain: a **fixed** URL (`https://fold6.your-id.ts.net/sma`), valid HTTPS,
+accessible from anywhere. What you **don't** gain: a subdomain per project —
+so each app lives under a path.
 
-**O prefixo é removido.** `https://host/sma/qualquer` chega no app como
-`/qualquer`. Isso é comportamento do Funnel e é o que você quer (o framework
-continua achando que está na raiz). A consequência é que cada projeto precisa
-ter porta própria — o que já é verdade para `--tipo node|python|--imagem`, e para
-`--tipo static` o kit sobe um Caddy dedicado com `try_files` (fallback de SPA).
+**The prefix is stripped.** `https://host/sma/anything` reaches the app as
+`/anything`. That's Funnel behavior and it's what you want (the framework
+still thinks it's at the root). The consequence is that each project needs
+its own port — which is already true for `--tipo node|python|--imagem`, and for
+`--tipo static` the kit starts a dedicated Caddy with `try_files` (SPA fallback).
 
-Por baixo, o que o kit resolveu para isso funcionar no Android (e que ninguém
-documenta):
+Under the hood, what the kit solved to make this work on Android (and which nobody
+documents):
 
-| Problema | Solução |
+| Problem | Solution |
 |---|---|
-| não há `/dev/net/tun` sem root | `tailscaled --tun=userspace-networking` |
-| binário Go não acha `/etc/resolv.conf` (não existe) | `proot -b $PREFIX/etc/resolv.conf:/etc/resolv.conf` |
-| cert do Let's Encrypt falhava (`x509: unknown authority`) | `SSL_CERT_FILE=$PREFIX/etc/tls/cert.pem` |
-| TLS quebrado com `no TailscaleVarRoot` | `--statedir=$HOME/.ts` (é lá que o ACME guarda o cert) |
-| CLI do Funnel fica pendurado se o Funnel não está habilitado | `timeout` + link de habilitação na mensagem |
+| no `/dev/net/tun` without root | `tailscaled --tun=userspace-networking` |
+| Go binary can't find `/etc/resolv.conf` (it doesn't exist) | `proot -b $PREFIX/etc/resolv.conf:/etc/resolv.conf` |
+| Let's Encrypt cert failed (`x509: unknown authority`) | `SSL_CERT_FILE=$PREFIX/etc/tls/cert.pem` |
+| TLS broken with `no TailscaleVarRoot` | `--statedir=$HOME/.ts` (that's where ACME stores the cert) |
+| Funnel CLI hangs if Funnel isn't enabled | `timeout` + enable link in the message |
 
-### Público com domínio próprio (Cloudflare Tunnel) — 2 modos
+### Public with your own domain (Cloudflare Tunnel) — 2 modes
 
-Se um dia você quiser `sma.seudominio.com` (subdomínio por app, sem limite de
-banda do Funnel), o kit já está pronto — é só um domínio no Cloudflare.
+If one day you want `sma.example.com` (a subdomain per app, no Funnel bandwidth
+limit), the kit is ready — all you need is a domain on Cloudflare.
 
-> Validado no aparelho: o modo local (`vpsctl edge setup --local`) funciona de
-> ponta a ponta — login, `tunnel create`, `route dns` e o túnel rodando 24/7.
-> Dois cuidados que custaram tempo: todo `cloudflared` precisa passar pelo
-> wrapper `cf` (resolv.conf via `proot -b`, `SSL_CERT_FILE`, `env -u TUNNEL_NAME`)
-> e a config **não** deve declarar `metrics:` — se uma instância antiga estiver
-> viva, a nova morre com `bind: address already in use` e o site fica em 530.
+> Validated on the phone: local mode (`vpsctl edge setup --local`) works end
+> to end — login, `tunnel create`, `route dns` and the tunnel running 24/7.
+> Two gotchas that cost time: every `cloudflared` must go through the
+> `cf` wrapper (resolv.conf via `proot -b`, `SSL_CERT_FILE`, `env -u TUNNEL_NAME`)
+> and the config **must not** declare `metrics:` — if an old instance is still
+> alive, the new one dies with `bind: address already in use` and the site stays on 530.
 
-**Modo token (recomendado, mais simples)**
+**Token mode (recommended, simpler)**
 
 1. `dash.cloudflare.com` → Zero Trust → Networks → Tunnels → **Create a tunnel** → Cloudflared
-2. Copie o token do comando exibido
-3. Cole em `~/vps/etc/global.env`: `TUNNEL_TOKEN=...`
+2. Copy the token from the displayed command
+3. Paste into `~/vps/etc/global.env`: `TUNNEL_TOKEN=...`
 4. `vpsctl edge setup`
-5. No painel do túnel, adicione **Public hostname**: `app.seudominio.com` → `http://127.0.0.1:8080`
+5. In the tunnel dashboard, add a **Public hostname**: `app.example.com` → `http://127.0.0.1:8080`
 
-**Modo local (automatiza o DNS)**
+**Local mode (automates DNS)**
 
 ```bash
-vpsctl edge setup --local      # abre login da Cloudflare
-vpsctl expose sma sma.seudominio.com
-vpsctl expose api api.seudominio.com
+vpsctl edge setup --local      # opens Cloudflare login
+vpsctl expose sma sma.example.com
+vpsctl expose api api.example.com
 ```
 
-O `expose` cria o CNAME e recarrega o Caddy. Um comando por domínio.
+`expose` creates the CNAME and reloads Caddy. One command per domain.
 
-> O Caddy responde **403** para qualquer origem que não seja `localhost` ou a tailnet (`100.64.0.0/10`). Ou seja: mesmo na mesma Wi-Fi, ninguém acessa `:8080` direto — só pelo túnel ou pelo Tailscale.
+> Caddy answers **403** for any origin other than `localhost` or the tailnet (`100.64.0.0/10`). That is: even on the same Wi-Fi, nobody reaches `:8080` directly — only through the tunnel or Tailscale.
 
 ---
 
-## Parte 6 — operação
+## Part 6 — operation
 
 ```bash
-vpsctl ls                     # projetos, portas, domínios, estado
-vpsctl up|down|restart <app>  # liga/desliga (persiste no boot)
+vpsctl ls                     # projects, ports, domains, status
+vpsctl up|down|restart <app>  # start/stop (persists across boot)
 vpsctl logs <app> -f
-vpsctl ssh <app>              # shell dentro do container
-vpsctl edge                   # status da borda
-vpsctl doctor                 # diagnóstico
+vpsctl ssh <app>              # shell inside the container
+vpsctl edge                   # edge status
+vpsctl doctor                 # diagnostics
 ```
 
-### Painel OLED na tela do Fold
+### OLED dashboard on the Fold screen
 
-Na tela (OLED) dá para deixar o Fold mostrando o estado do servidor: relógio
-em **horário de Brasília**, bateria (carga, temperatura, tomada), processador
-com uso e frequência dos **8 núcleos**, temperaturas (CPU/GPU/memória/bateria),
-memória, armazenamento, **projetos ordenados pelo uso** (requisições no último
-minuto, CPU e memória de cada container, latência do `/api/health`), serviços
-de base, backup e os processos do servidor que mais usam memória. O layout
-ocupa a tela inteira sem rolar, da tela de capa (com faixa reservada para o
-furo da câmera) ao Fold aberto (retrato e paisagem).
+On the (OLED) screen you can leave the Fold showing server status: clock in
+**Brasília time**, battery (charge, temperature, plugged in), CPU with usage
+and frequency of the **8 cores**, temperatures (CPU/GPU/memory/battery),
+memory, storage, **projects sorted by usage** (requests in the last
+minute, CPU and memory for each container, `/api/health` latency), base
+services, backup and the server processes using the most memory. The layout
+fills the whole screen without scrolling, from the cover screen (with a strip
+reserved for the camera cutout) to the unfolded Fold (portrait and landscape).
 
 ```bash
-vpsctl tela            # liga o coletor e abre o painel no navegador do Fold
-vpsctl tela status     # coletor no ar? URL e hora da última leitura
-vpsctl tela parar      # desliga (o runner não sobe mais sozinho)
+vpsctl tela            # starts the collector and opens the dashboard in the Fold browser
+vpsctl tela status     # is the collector up? URL and time of the last reading
+vpsctl tela parar      # turns it off (the runner no longer starts it on its own)
 ```
 
-- Endereço local: `http://127.0.0.1:8080/__vps/tela/` (também pelo IP da
-  tailnet, na mesma porta; a LAN é bloqueada pelo guard de `remote_ip`). Não é
-  publicado na internet: as rotas `/__vps/*` só existem no `:8080` local.
-- A página usa preto puro (OLED apaga os pixels). Ao tocar em **Acender**, ela
-  entra em tela cheia e pede *wake lock* ao navegador para a tela não apagar
-  enquanto o painel está aberto. Se a tela cheia cair (o Chrome exige um
-  gesto), toque em qualquer lugar do painel ou no botão **Tela cheia** no
-  rodapé.
-- Para abrir já **sem nenhuma barra do Chrome**, use o menu do Chrome →
-  *Adicionar à tela inicial*: o painel tem manifest PWA (`display: fullscreen`)
-  e ícones gerados pelo coletor em `~/vps/tela/`; o atalho abre direto em tela
-  cheia.
-- O coletor (`bin/vps-tela.py`) grava `~/vps/tela/stats.json` a cada 2 s; o
-  Caddy serve a página e o JSON em `/__vps/tela/` e `/__vps/stats.json`. O
-  layout se adapta: 4 colunas no Fold aberto (retrato ou paisagem) e 2 colunas
-  no ecrã de capa.
-- Depois de `vpsctl tela`, o watchdog mantém o coletor vivo e ele volta junto
-  com o servidor após um reboot. Para desligar de vez: `vpsctl tela parar`.
-- A bateria vem do `termux-battery-status` (app Termux:API); sem ele, o resto
-  do painel continua funcionando.
-- **Uso por projeto:** as requisições vêm do log de acesso do Caddy (JSON,
-  contadas por `Host` no último minuto); CPU e memória vêm dos processos da
-  árvore do proot de cada container; a latência vem de `GET /api/health` (cai
-  para TCP se o projeto não tiver a rota). Por isso publique com
-  `vpsctl expose` e exponha `/api/health`: o contrato para quem cria projetos
-  está em `docs/AGENTES.md` ("Fazer o projeto aparecer certo no painel OLED").
+- Local address: `http://127.0.0.1:8080/__vps/tela/` (also via the tailnet IP,
+  on the same port; LAN is blocked by the `remote_ip` guard). It isn't
+  published to the internet: `/__vps/*` routes only exist on local `:8080`.
+- The page uses pure black (OLED turns pixels off). When you tap **Light up**, it
+  enters fullscreen and asks the browser for a *wake lock* so the screen doesn't turn off
+  while the dashboard is open. If fullscreen drops (Chrome requires a
+  gesture), tap anywhere on the dashboard or the **Fullscreen** button in the
+  footer.
+- To open it already **with no Chrome bars**, use the Chrome menu →
+  *Add to Home screen*: the dashboard has a PWA manifest (`display: fullscreen`)
+  and icons generated by the collector in `~/vps/tela/`; the shortcut opens straight into
+  fullscreen.
+- The collector (`bin/vps-tela.py`) writes `~/vps/tela/stats.json` every 2 s;
+  Caddy serves the page and the JSON at `/__vps/tela/` and `/__vps/stats.json`. The
+  layout adapts: 4 columns on the unfolded Fold (portrait or landscape) and 2 columns
+  on the cover screen.
+- After `vpsctl tela`, the watchdog keeps the collector alive and it comes back along
+  with the server after a reboot. To turn it off for good: `vpsctl tela parar`.
+- The battery comes from `termux-battery-status` (Termux:API app); without it, the rest
+  of the dashboard keeps working.
+- **Usage per project:** requests come from the Caddy access log (JSON,
+  counted per `Host` in the last minute); CPU and memory come from the processes in
+  each container's proot tree; latency comes from `GET /api/health` (falls
+  back to TCP if the project doesn't have the route). So publish with
+  `vpsctl expose` and expose `/api/health`: the contract for project creators
+  is in `docs/AGENTES.md` ("Making the project show up correctly in the OLED dashboard").
 
-### Segredos
+### Secrets
 
-Chaves de API e senhas **não** vão em `global.env` nem em `app.env` (um deploy
-pode reescrever `app.env`). Elas ficam num arquivo só delas, dentro do container:
+API keys and passwords **don't** go in `global.env` or `app.env` (a deploy can
+rewrite `app.env`). They live in a file of their own, inside the container:
 
 ```bash
-# no container (vpsctl ssh <app>)
+# inside the container (vpsctl ssh <app>)
 cat > /srv/secrets.env <<'EOF'
 ANTHROPIC_API_KEY="..."
 SMTP_PASSWORD="..."
@@ -407,7 +407,7 @@ EOF
 chmod 600 /srv/secrets.env
 ```
 
-E o `start.sh` do projeto precisa carregá-lo:
+And the project's `start.sh` must load it:
 
 ```bash
 [ -f /srv/app.env ] && . /srv/app.env
@@ -415,28 +415,28 @@ E o `start.sh` do projeto precisa carregá-lo:
 [ -f /etc/vps/banco.env ] && . /etc/vps/banco.env
 ```
 
-`vpsctl backup` inclui o `/srv` do container, então o `secrets.env` entra no
-backup — guarde-o com o mesmo cuidado do resto.
+`vpsctl backup` includes the container's `/srv`, so `secrets.env` goes into the
+backup — keep it with the same care as everything else.
 
-### Backup (diário, deduplicado)
+### Backup (daily, deduplicated)
 
-O watchdog faz **um snapshot por dia** na hora configurada, sem `cron` (que no
-Android morre junto com o app).
+The watchdog makes **one snapshot per day** at the configured time, without `cron` (which
+dies with the app on Android).
 
 ```bash
-vpsctl backup init       # uma vez: cria senha e repositório
-vpsctl backup            # snapshot agora
-vpsctl backup status     # modo, repositório, snapshots, retenção
-vpsctl backup senha      # mostra a senha e publica a cópia de recuperação
-vpsctl backup drive      # passo a passo para autorizar o Google Drive
+vpsctl backup init       # once: creates password and repository
+vpsctl backup            # snapshot now
+vpsctl backup status     # mode, repository, snapshots, retention
+vpsctl backup senha      # shows the password and publishes the recovery copy
+vpsctl backup drive      # step-by-step to authorize Google Drive
 ```
 
-Dois modos, escolhidos por `RESTIC_REPOSITORY` no `~/vps/etc/global.env`:
+Two modes, chosen by `RESTIC_REPOSITORY` in `~/vps/etc/global.env`:
 
-| modo | como funciona | quando usar |
+| mode | how it works | when to use |
 |---|---|---|
-| **restic** (recomendado) | snapshots **deduplicados e incrementais**, cifrados no cliente, com política de retenção | muitos projetos; quer que 15 GB durem meses |
-| `.tgz` | um arquivo completo por dia | sem restic instalado; quer um arquivo simples de copiar |
+| **restic** (recommended) | **deduplicated, incremental** snapshots, client-side encrypted, with a retention policy | many projects; want 15 GB to last months |
+| `.tgz` | one full file per day | no restic installed; want a simple file to copy |
 
 ```bash
 # restic
@@ -450,158 +450,158 @@ BACKUP_DIAS=14
 RCLONE_REMOTE=gdrive:backups/fold6
 ```
 
-**Por que restic:** o mesmo bloco de dados é gravado uma vez. Medido no Fold:
-dois snapshots completos do mesmo conteúdo ocuparam **1,75 MiB e 1,81 MiB** —
-59 KB de diferença. No modo `.tgz` seriam 1,7 MB por dia, para sempre.
+**Why restic:** the same data block is written once. Measured on the Fold:
+two complete snapshots of the same content took **1.75 MiB and 1.81 MiB** —
+a 59 KB difference. In `.tgz` mode it would be 1.7 MB per day, forever.
 
-O que entra em cada snapshot:
+What goes into each snapshot:
 
-| item | o que é |
+| item | what it is |
 |---|---|
-| `*.sql.gz` | `pg_dump` de cada projeto com Postgres |
-| `/srv` de cada container | código, `dist`, `app.env`, `secrets.env` (sem `node_modules`/`.venv`/`.git`) |
-| `global.env`, `Caddyfile`, `cloudflared.yml`, `tunnel-id` | configuração da borda |
-| `segredos/` | `cert.pem` do túnel, estado do tailscaled, chaves SSH, `credentials.json` |
+| `*.sql.gz` | `pg_dump` of each project with Postgres |
+| `/srv` of each container | code, `dist`, `app.env`, `secrets.env` (without `node_modules`/`.venv`/`.git`) |
+| `global.env`, `Caddyfile`, `cloudflared.yml`, `tunnel-id` | edge configuration |
+| `segredos/` | tunnel `cert.pem`, tailscaled state, SSH keys, `credentials.json` |
 
-**A senha do repositório** fica em `~/vps/etc/restic.pass`. Sem ela os snapshots
-são **irrecuperáveis** — e se ela existir só no celular, a morte do aparelho
-leva o backup junto. Por isso:
+**The repository password** lives in `~/vps/etc/restic.pass`. Without it the snapshots
+are **unrecoverable** — and if it only exists on the phone, the phone dying takes
+the backup with it. So:
 
 ```bash
 vpsctl backup senha
 ```
 
-Ele mostra a senha no terminal **e publica uma cópia de recuperação** em
-`BACKUP_RECOVERY_REMOTE` (por padrão `gdrive:backups/fold6-recuperacao`), com
-`restic.pass` e um `COMO-RESTAURAR.txt`. O `backup init` já faz isso
-automaticamente quando a variável está definida.
+It shows the password in the terminal **and publishes a recovery copy** to
+`BACKUP_RECOVERY_REMOTE` (default `gdrive:backups/fold6-recuperacao`), with
+`restic.pass` and a `COMO-RESTAURAR.txt`. `backup init` already does this
+automatically when the variable is set.
 
-> **O que essa cópia protege e o que não protege.** Com a senha ao lado dos
-> dados, quem tiver acesso à sua conta do Drive consegue abrir os snapshots.
-> Ela continua protegendo contra o Google, contra um arquivo vazado sozinho e
-> contra o aparelho ser roubado — mas **não** contra a conta do Drive
-> comprometida. O diretório de recuperação é separado justamente para poder ser
-> movido a outro provedor depois. Guarde a senha também no gerenciador de
-> senhas: duas cópias, dois fracassos independentes.
+> **What this copy protects against and what it doesn't.** With the password sitting next to the
+> data, anyone with access to your Drive account can open the snapshots.
+> It still protects against Google, against a single leaked file and
+> against the phone being stolen — but **not** against a compromised Drive
+> account. The recovery directory is separate precisely so it can be
+> moved to another provider later. Also keep the password in your password
+> manager: two copies, two independent failures.
 >
-> O `segredos/` do snapshot contém credenciais de túnel, tailnet e SSH:
-> mantenha o destino privado.
+> The snapshot's `segredos/` contains tunnel, tailnet and SSH credentials:
+> keep the destination private.
 
-**Google Drive, uma vez só:**
+**Google Drive, once:**
 
 ```bash
 pkg install rclone
-rclone config          # nome: gdrive · tipo: drive · autorize no navegador
-rclone lsd gdrive:     # tem que listar suas pastas
+rclone config          # name: gdrive · type: drive · authorize in the browser
+rclone lsd gdrive:     # must list your folders
 ```
 
-Para não depender do `client_id` compartilhado do rclone (limitado a partir de
-abr/2027), crie o seu: Google Cloud → projeto → ativar Drive API → cliente OAuth
-tipo "Desktop" → **Publicar app** (sem isso o token expira em 7 dias). É grátis.
+To avoid depending on rclone's shared `client_id` (rate-limited starting
+Apr/2027), create your own: Google Cloud → project → enable Drive API → OAuth client
+type "Desktop" → **Publish app** (without that the token expires in 7 days). It's free.
 
-**Restaurar:**
+**Restore:**
 
 ```bash
-restic snapshots                                  # escolha o snapshot
-restic restore latest --target /tmp/restore       # tudo
-restic dump latest '.../meuapp.sql.gz' | gunzip | psql -h 127.0.0.1 -U meuapp meuappdb
+restic snapshots                                  # choose the snapshot
+restic restore latest --target /tmp/restore       # everything
+restic dump latest '.../myapp.sql.gz' | gunzip | psql -h 127.0.0.1 -U myapp myappdb
 ```
 
-O `vpsctl doctor` acusa `✖` se o último snapshot passar de 48 h.
+`vpsctl doctor` flags `✖` if the last snapshot is older than 48 h.
 
 ---
 
-## Onde costuma quebrar
+## Where it usually breaks
 
-| Sintoma | Causa | Correção |
+| Symptom | Cause | Fix |
 |---|---|---|
-| `vpsctl doctor`: watchdog ✖ | Termux dormiu/foi morto | rode `bash install.sh`; confira "Não restrito" e o phantom killer |
-| App cai sozinho depois de horas | Android matou processos filhos | ativar "Desativar restrições de processos filhos" |
-| Tudo morre após reboot | Termux:Boot **nunca foi aberto** (`stopped=true`) | toque no ícone do Termux:Boot uma vez; confira com `dumpsys package com.termux.boot \| grep stopped` |
-| `initdb` trava em "selecting default max_connections" | processo iniciado por `adb shell run-as` fica em `runas_app` | rode o VPS de dentro do app: `bash ~/vps/bin/vps-boot.sh` |
-| `could not create lock file "/tmp/.s.PGSQL.5432.lock"` | no Android não existe `/tmp` gravável | `unix_socket_directories` tem que ser `$PREFIX/tmp` (o kit já faz) |
-| `caddy` não executa | download corrompido | `bash install.sh` de novo (baixa só o que falta) |
-| `curl: cannot locate symbol SSL_set_quic_tls_early_data_enabled` | upgrade parcial do Termux (libcurl novo, openssl velho) | `apt update && apt full-upgrade -y` (o `install.sh` já tenta) |
-| `pkg: No mirror or mirror group selected` | falta o symlink `chosen_mirrors` | `termux-change-repo` (o `install.sh` recria sozinho) |
-| `proot-distro install` falha | rede, espaço ou imagem com camada zstd | `df -h ~`; tente outra tag (o parser não lê zstd) |
-| `proot-distro` não tem `ps`/`copy` | versão 4.x (layout antigo) | `pkg upgrade proot-distro` (o kit exige 5.x) |
-| imagem Docker sobe e morre | falta `IMAGE_ENV`/volume | `vpsctl logs <app>`; ajuste `vpsctl env <app>` |
-| App "up" mas 502 no domínio | porta errada no `START_CMD` | `vpsctl env <app>`; a porta é `$PORT` |
-| Supervisor em loop, `app.py: Permission denied` | `START_CMD` sem aspas no `app.env` | use `START_CMD="python3 /srv/app/app.py"` (aspas!) |
-| SSE/webhook corta em ~100 s | timeout da Cloudflare | envie heartbeat (`: ping` a cada 10 s) no stream |
-| `pg_dump` falha no backup | projeto parado | `vpsctl up <app>` antes do backup |
-| Tudo lento e quente | carga sustentada | é térmica de celular: distribua, ou migre para N100 |
-| Port forwarding não funciona mesmo com regra certa | **CGNAT** da operadora (WAN com IP `100.64–127.x`) | não há o que configurar: use túnel (Tailscale/Cloudflare) ou peça IPv4 público à operadora |
+| `vpsctl doctor`: watchdog ✖ | Termux slept/was killed | run `bash install.sh`; check "Unrestricted" and the phantom killer |
+| App crashes on its own after hours | Android killed child processes | enable "Disable child process restrictions" |
+| Everything dies after reboot | Termux:Boot **was never opened** (`stopped=true`) | tap the Termux:Boot icon once; check with `dumpsys package com.termux.boot \| grep stopped` |
+| `initdb` hangs on "selecting default max_connections" | process started by `adb shell run-as` stays in `runas_app` | run the VPS from inside the app: `bash ~/vps/bin/vps-boot.sh` |
+| `could not create lock file "/tmp/.s.PGSQL.5432.lock"` | Android has no writable `/tmp` | `unix_socket_directories` must be `$PREFIX/tmp` (the kit already does this) |
+| `caddy` doesn't execute | corrupted download | run `bash install.sh` again (downloads only what's missing) |
+| `curl: cannot locate symbol SSL_set_quic_tls_early_data_enabled` | partial Termux upgrade (new libcurl, old openssl) | `apt update && apt full-upgrade -y` (`install.sh` already tries) |
+| `pkg: No mirror or mirror group selected` | missing `chosen_mirrors` symlink | `termux-change-repo` (`install.sh` recreates it on its own) |
+| `proot-distro install` fails | network, space or image with a zstd layer | `df -h ~`; try another tag (the parser doesn't read zstd) |
+| `proot-distro` lacks `ps`/`copy` | version 4.x (old layout) | `pkg upgrade proot-distro` (the kit requires 5.x) |
+| Docker image starts and dies | missing `IMAGE_ENV`/volume | `vpsctl logs <app>`; adjust `vpsctl env <app>` |
+| App "up" but 502 on the domain | wrong port in `START_CMD` | `vpsctl env <app>`; the port is `$PORT` |
+| Supervisor in a loop, `app.py: Permission denied` | `START_CMD` without quotes in `app.env` | use `START_CMD="python3 /srv/app/app.py"` (quotes!) |
+| SSE/webhook cuts off at ~100 s | Cloudflare timeout | send a heartbeat (`: ping` every 10 s) in the stream |
+| `pg_dump` fails in backup | project stopped | `vpsctl up <app>` before the backup |
+| Everything slow and hot | sustained load | that's phone thermals: spread the load out, or migrate to an N100 |
+| Port forwarding doesn't work even with the right rule | carrier **CGNAT** (WAN with IP `100.64–127.x`) | there's nothing to configure: use a tunnel (Tailscale/Cloudflare) or ask the carrier for public IPv4 |
 
 ---
 
-## Limites (para não se decepcionar)
+## Limits (so you aren't disappointed)
 
-- **RAM útil:** ~7 GB (o Android come 3–4 dos 12). 4–5 projetos completos cabem; 8 é o limite antes do OOM killer.
-- **Disco:** ~450 GB livres; cada container Debian ocupa ~600 MB–1 GB; imagens Docker variam (100 MB–1 GB).
-- **CPU sustentada:** 5–8 W; throttling em cargas longas (compilar, transcodificar). Requisição web é bursty, não incomoda.
-- **Uptime realista:** 95–99%. Atualização da Samsung = reboot + PIN.
-- **Sem swap.** Memória é o recurso escasso: prefira 1 worker por app.
+- **Usable RAM:** ~7 GB (Android eats 3–4 of the 12). 4–5 complete projects fit; 8 is the limit before the OOM killer.
+- **Disk:** ~450 GB free; each Debian container takes ~600 MB–1 GB; Docker images vary (100 MB–1 GB).
+- **Sustained CPU:** 5–8 W; throttling under long loads (compiling, transcoding). Web requests are bursty and don't bother it.
+- **Realistic uptime:** 95–99%. Samsung update = reboot + PIN.
+- **No swap.** Memory is the scarce resource: prefer 1 worker per app.
 
-**Quando migrar:** se precisar de `docker compose`, `systemd`, ou uptime de 99,9%. O kit é portável: os mesmos `app.env` e comandos sobem num mini PC N100 trocando `proot-distro` por `systemd --user` ou Docker.
-
----
-
-## Energia 24/7 e outros backends
-
-Um celular como servidor morre por **bateria/térmica**, não por CPU. O mínimo:
-
-- **Proteção da bateria → Máximo (80%)** (já listado acima) e o aparelho num
-  dissipador passivo, longe do sol.
-- Opcional: **bypass de carga** (`settings put system pass_through 1` via
-  Shizuku) mantém a bateria parada em ~45% e a placa alimentada pelo carregador
-  — precisa de carregador **USB-C PD com PPS**.
-- `vpsctl doctor` mostra temperatura e avisa acima de 42 °C.
-
-E o backend? O padrão do kit é `proot-distro` 5 porque usa **os 8 núcleos**,
-roda **imagens Docker** (via OCI, sem daemon) e é o que o Termux entrega pronto.
-As alternativas têm trade-offs concretos — o UML ARM64 roda `dockerd`, mas é
-**uniprocessor**, ~12× mais lento em syscall e um kernel fora da árvore não
-mantido; o root por exploit é **por boot** e não tem perfil para o SM-F956B.
-Os números e as fontes estão em [`docs/HARDWARE.md`](docs/HARDWARE.md).
+**When to migrate:** if you need `docker compose`, `systemd`, or 99.9% uptime. The kit is portable: the same `app.env` files and commands come up on an N100 mini PC by swapping `proot-distro` for `systemd --user` or Docker.
 
 ---
 
-## Estrutura
+## 24/7 power and other backends
+
+A phone as a server dies from **battery/thermals**, not CPU. The minimum:
+
+- **Battery protection → Maximum (80%)** (already listed above) and the device on a
+  passive heatsink, away from the sun.
+- Optional: **charge bypass** (`settings put system pass_through 1` via
+  Shizuku) keeps the battery parked at ~45% and the board powered by the charger
+  — requires a **USB-C PD with PPS** charger.
+- `vpsctl doctor` shows temperature and warns above 42 °C.
+
+And the backend? The kit's default is `proot-distro` 5 because it uses **all 8 cores**,
+runs **Docker images** (via OCI, without a daemon) and is what Termux ships ready.
+The alternatives have concrete trade-offs — ARM64 UML runs `dockerd`, but it is
+**uniprocessor**, ~12× slower on syscalls and an out-of-tree kernel that isn't
+maintained; root via exploit is **per boot** and has no profile for the SM-F956B.
+The numbers and sources are in [`docs/HARDWARE.md`](docs/HARDWARE.md).
+
+---
+
+## Structure
 
 ```
-~/vps/                        (seu estado: fácil de copiar/backup)
+~/vps/                        (your state: easy to copy/backup)
 ├── bin/            vpsctl, vps-runner.sh, vps-lib.sh
 ├── etc/            global.env, provision-project.sh, termux-boot-90-vps.sh
 ├── edge/           Caddyfile, cloudflared.yml, bin/{caddy,cloudflared}
-├── apps/<nome>/    meta.env (portas, domínio, estado) + app.env (estático/imagem)
+├── apps/<name>/    meta.env (ports, domain, status) + app.env (static/image)
 ├── logs/           runner, caddy, cloudflared, <app>
-├── state/          pids, tentativas
+├── state/          pids, attempts
 ├── backups/
 └── docs/
 
-$PREFIX/var/lib/proot-distro/containers/<vps-nome>/
-├── rootfs/         o "disco" do projeto
-└── manifest.json   imagem de origem (permite reset)
+$PREFIX/var/lib/proot-distro/containers/<vps-name>/
+├── rootfs/         the project's "disk"
+└── manifest.json   source image (allows reset)
 
-~/vps/apps/<nome>/site/       arquivos estáticos (servidos direto pelo Caddy)
+~/vps/apps/<name>/site/       static files (served directly by Caddy)
 ```
 
-Documentação complementar: [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) · [`docs/EXEMPLOS.md`](docs/EXEMPLOS.md) · [`docs/LICOES.md`](docs/LICOES.md) · [`docs/HARDWARE.md`](docs/HARDWARE.md)
+Additional documentation: [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) · [`docs/EXEMPLOS.md`](docs/EXEMPLOS.md) · [`docs/LICOES.md`](docs/LICOES.md) · [`docs/HARDWARE.md`](docs/HARDWARE.md)
 
 ---
 
-## Contribuindo
+## Contributing
 
-Contribuições são bem-vindas: correções de documentação, receitas novas em
-`docs/EXEMPLOS.md`, bugs nos scripts e melhorias no kit ou no painel OLED.
-Leia [`CONTRIBUTING.md`](CONTRIBUTING.md) antes de abrir um PR (estilo de
-commits, como testar no aparelho e o que nunca commitar). Ao participar, você
-concorda com o [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
+Contributions are welcome: documentation fixes, new recipes in
+`docs/EXEMPLOS.md`, script bug fixes and improvements to the kit or the OLED dashboard.
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR (commit style,
+how to test on the phone and what to never commit). By participating, you
+agree to the [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 
-Encontrou um problema de segurança? Siga [`SECURITY.md`](SECURITY.md) em vez de
-abrir uma issue pública.
+Found a security issue? Follow [`SECURITY.md`](SECURITY.md) instead of
+opening a public issue.
 
-## Licença
+## License
 
 [MIT](LICENSE) © 2026 João Victor Monteiro de Macedo.

@@ -1,4 +1,4 @@
-# segredos e configuração local (nunca versionar)
+# secrets and local configuration (never commit)
 global.env
 app.env
 secrets.env
@@ -6,7 +6,7 @@ secrets.env
 .env
 .env.*
 
-# logs, backups e artefatos
+# logs, backups and artifacts
 *.log
 *.tar.gz
 *.tgz
@@ -18,7 +18,7 @@ __pycache__/
 node_modules/
 edge/bin/
 
-# sistema / editor
+# OS / editor
 .DS_Store
 .idea/
 .vscode/

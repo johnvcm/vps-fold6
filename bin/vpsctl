@@ -1,22 +1,22 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # ============================================================================
-# vpsctl — orquestrador do VPS pessoal no Galaxy Z Fold 6
+# vpsctl — orchestrator for the personal VPS on the Galaxy Z Fold 6
 #
-#   vpsctl doctor                     checa tudo (comece por aqui)
-#   vpsctl new <nome> --tipo python   cria um projeto isolado
-#   vpsctl new <nome> --imagem n8nio/n8n   roda uma imagem Docker
-#   vpsctl ls                         lista projetos e status
-#   vpsctl deploy <nome>              git/build + restart
-#   vpsctl logs <nome>                acompanha logs
-#   vpsctl expose <nome> <dominio>    publica com HTTPS
-#   vpsctl backup                     backup de tudo
-#   vpsctl tela                       painel OLED local com stats do servidor
-#   vpsctl ssh <nome>                 entra no container do projeto
+#   vpsctl doctor                     checks everything (start here)
+#   vpsctl new <name> --tipo python   creates an isolated project
+#   vpsctl new <name> --imagem n8nio/n8n   runs a Docker image
+#   vpsctl ls                         lists projects and status
+#   vpsctl deploy <name>              git/build + restart
+#   vpsctl logs <name>                follows logs
+#   vpsctl expose <name> <domain>     publishes with HTTPS
+#   vpsctl backup                     backup of everything
+#   vpsctl tela                       local OLED panel with server stats
+#   vpsctl ssh <name>                 enters the project container
 # ============================================================================
 set -euo pipefail
 
-# resolve symlinks (o install.sh cria ~/vps/bin/vpsctl -> $PREFIX/bin/vpsctl
-# e, chamado pelo link, "$0" aponta para $PREFIX/bin — a lib não estaria lá)
+# resolve symlinks (install.sh creates ~/vps/bin/vpsctl -> $PREFIX/bin/vpsctl
+# and, when called via the link, "$0" points to $PREFIX/bin — the lib would not be there)
 _self="${BASH_SOURCE[0]}"
 while [ -L "$_self" ]; do
   _dir="$(cd "$(dirname "$_self")" && pwd)"
@@ -30,24 +30,24 @@ SELF_DIR="$(cd "$(dirname "$_self")" && pwd)"
 ensure_dirs
 load_global
 
-# ---------------------------------------------------------------- utilitários
-need_cmd() { command -v "$1" >/dev/null 2>&1 || die "falta '$1'. Rode: bash install.sh"; }
+# ---------------------------------------------------------------- utilities
+need_cmd() { command -v "$1" >/dev/null 2>&1 || die "missing '$1'. Run: bash install.sh"; }
 
 valid_name() { [[ "$1" =~ ^[a-z][a-z0-9-]{0,20}$ ]]; }
 
 confirm() {
   [ "${1:-}" = "--yes" ] && return 0
-  printf '%s [s/N] ' "$2"
+  printf '%s [y/N] ' "$2"
   read -r r
   case "$r" in s|S|y|Y|sim|SIM) return 0 ;; *) return 1 ;; esac
 }
 
-# apelidos curtos → referência de imagem oficial
+# short aliases → official image reference
 distro_image() {
   case "$1" in
     debian) echo "debian:12" ;;
     ubuntu) echo "ubuntu:24.04" ;;
-    *)      echo "$1" ;;          # qualquer ref OCI/Docker
+    *)      echo "$1" ;;          # any OCI/Docker ref
   esac
 }
 
@@ -56,16 +56,16 @@ cmd_init() {
   ensure_dirs
   if [ ! -f "$ETC_DIR/global.env" ]; then
     cp "$SELF_DIR/../etc/global.env.example" "$ETC_DIR/global.env" 2>/dev/null || true
-    ok "criado $ETC_DIR/global.env"
+    ok "created $ETC_DIR/global.env"
   fi
-  ok "estrutura pronta em $VPS_HOME"
+  ok "layout ready at $VPS_HOME"
   cmd_doctor
 }
 
 # ---------------------------------------------------------------- new
 cmd_new() {
   local nome="${1:-}" tipo="node" distro="$DEFAULT_DISTRO" db=1 redis=1 repo="" imagem="" porta=""
-  [ -n "$nome" ] || die "uso: vpsctl new <nome> [--tipo node|python|static] [--distro debian|ubuntu|ref]
+  [ -n "$nome" ] || die "usage: vpsctl new <name> [--tipo node|python|static] [--distro debian|ubuntu|ref]
        [--imagem ref] [--porta N] [--sem-db] [--sem-redis] [--repo URL]"
   shift
   while [ $# -gt 0 ]; do
@@ -77,28 +77,28 @@ cmd_new() {
       --sem-db)    db=0;    shift ;;
       --sem-redis) redis=0; shift ;;
       --repo)      repo="${2:-}";   shift 2 ;;
-      *) die "opção desconhecida: $1" ;;
+      *) die "unknown option: $1" ;;
     esac
   done
 
-  valid_name "$nome" || die "nome inválido: use minúsculas, números e hífen (ex: meu-app)"
-  [ -d "$APPS_DIR/$nome" ] && die "'$nome' já existe (use: vpsctl ls)"
-  case "$tipo" in node|python|static|imagem) ;; *) die "--tipo deve ser node, python, static ou --imagem <ref>" ;; esac
+  valid_name "$nome" || die "invalid name: use lowercase letters, numbers and hyphens (e.g. my-app)"
+  [ -d "$APPS_DIR/$nome" ] && die "'$nome' already exists (use: vpsctl ls)"
+  case "$tipo" in node|python|static|imagem) ;; *) die "--tipo must be node, python, static or --imagem <ref>" ;; esac
   [ "$tipo" = "static" ] && { db=0; redis=0; }
   [ "$tipo" = "imagem" ] && { db=0; redis=0; }
 
   need_cmd proot-distro
-  pd_v5 || die "proot-distro desatualizado. Rode: pkg upgrade proot-distro"
+  pd_v5 || die "proot-distro outdated. Run: pkg upgrade proot-distro"
 
   local alias port pgport redisport img
   alias=$(container_of "$nome")
 
-  # ---------------------------------------------------------------- estático
+  # ---------------------------------------------------------------- static
   if [ "$tipo" = "static" ]; then
     mkdir -p "$APPS_DIR/$nome/site"
     port=$(alloc_port "$APP_PORT_BASE")
     cat > "$APPS_DIR/$nome/app.env" <<'EOF'
-# Comando de build opcional (roda no Termux; precisa de node/pnpm instalados)
+# Optional build command (runs in Termux; requires node/pnpm installed)
 BUILD_CMD=
 EOF
     : > "$APPS_DIR/$nome/meta.env"
@@ -114,41 +114,41 @@ EOF
     set_meta "$nome" CRIADO "$(date -Iseconds)"
     gen_caddyfile >/dev/null; reload_caddy
     start_static "$nome" >/dev/null 2>&1 || true
-    ok "projeto estático '$nome' criado"
-    info "coloque os arquivos em: $APPS_DIR/$nome/site"
-    info "publique com: vpsctl expose $nome app.seudominio.com"
+    ok "static project '$nome' created"
+    info "put the files in: $APPS_DIR/$nome/site"
+    info "publish with: vpsctl expose $nome app.example.com"
     return 0
   fi
 
-  # ---------------------------------------------------------------- imagem OCI
+  # ---------------------------------------------------------------- OCI image
   if [ "$tipo" = "imagem" ]; then
-    [ -n "$imagem" ] || die "--imagem precisa de uma referência (ex: n8nio/n8n:latest)"
+    [ -n "$imagem" ] || die "--imagem requires a reference (e.g. n8nio/n8n:latest)"
     local iport="${porta:-80}"
     port=$(redirect_port "$iport")
-    info "baixando imagem $imagem (pode levar alguns minutos)"
+    info "downloading image $imagem (may take a few minutes)"
     proot-distro install "$imagem" --name "$alias" -q \
-      || die "falha ao instalar '$imagem'. Veja: proot-distro install $imagem --name $alias"
+      || die "failed to install '$imagem'. See: proot-distro install $imagem --name $alias"
 
     mkdir -p "$APPS_DIR/$nome"
     cat > "$APPS_DIR/$nome/app.env" <<EOF
 # ============================================================================
-# Imagem: $imagem
-# O container roda o entrypoint da própria imagem.
-# Reinicie depois de editar: vpsctl restart $nome
+# Image: $imagem
+# The container runs the image own entrypoint.
+# Restart after editing: vpsctl restart $nome
 # ============================================================================
 
-# porta que a IMAGEM escuta (dentro dela). 80 → 2080 no host, 443 → 2443.
+# port the IMAGE listens on (inside it). 80 → 2080 on the host, 443 → 2443.
 IMAGE_PORT=$iport
 
-# argumentos extras depois de -- (sobrescrevem o CMD da imagem)
+# extra arguments after -- (override the image CMD)
 IMAGE_ARGS=
 
-# variáveis de ambiente repassadas ao container, separadas por espaço
-# exemplo: IMAGE_ENV="N8N_PORT=$iport N8N_HOST=127.0.0.1"
+# environment variables passed to the container, separated by spaces
+# example: IMAGE_ENV="N8N_PORT=$iport N8N_HOST=127.0.0.1"
 IMAGE_ENV=
 
-# pastas do Termux montadas no container, separadas por espaço (origem:destino)
-# exemplo: IMAGE_BINDS="$APPS_DIR/$nome/data:/data"
+# Termux folders mounted in the container, separated by spaces (source:target)
+# example: IMAGE_BINDS="$APPS_DIR/$nome/data:/data"
 IMAGE_BINDS=
 EOF
 
@@ -170,68 +170,68 @@ EOF
     gen_caddyfile >/dev/null; reload_caddy
 
     hr
-    ok "projeto '$nome' rodando a imagem $imagem"
-    printf '  %-12s %s\n' "escuta" "porta $iport (no host: $port)"
+    ok "project '$nome' running image $imagem"
+    printf '  %-12s %s\n' "listens" "port $iport (on host: $port)"
     printf '  %-12s %s\n' "config" "vpsctl env $nome"
     printf '  %-12s %s\n' "logs" "vpsctl logs $nome -f"
     hr
-    info "próximos passos:"
-    echo "  1. vpsctl env $nome            # ajuste IMAGE_ENV se a imagem precisar"
-    echo "  2. vpsctl expose $nome app.seudominio.com"
+    info "next steps:"
+    echo "  1. vpsctl env $nome            # adjust IMAGE_ENV if the image needs it"
+    echo "  2. vpsctl expose $nome app.example.com"
     return 0
   fi
 
   # ---------------------------------------------------------------- rootfs
   img=$(distro_image "$distro")
   port=$(alloc_port "$APP_PORT_BASE")
-  # Bancos são nativos (Termux) e compartilhados: o isolamento é por
-  # usuário/banco (Postgres) e por índice (Redis), não por processo.
+  # Databases are native (Termux) and shared: isolation is per
+  # user/database (Postgres) and per index (Redis), not per process.
   pgport=""; redisport=""
   [ "$db" = 1 ]    && pgport="$PG_PORT"
   [ "$redis" = 1 ] && redisport="$REDIS_PORT"
 
   if [ "$db" = 1 ] || [ "$redis" = 1 ]; then
-    # falha cedo, com mensagem clara, se o banco não estiver instalado
-    [ "$db" = 1 ]    && { command -v psql >/dev/null 2>&1 || die "postgres não instalado — rode: bash install.sh"; }
-    [ "$redis" = 1 ] && { command -v redis-server >/dev/null 2>&1 || die "redis não instalado — rode: bash install.sh"; }
+    # fail early, with a clear message, if the database is not installed
+    [ "$db" = 1 ]    && { command -v psql >/dev/null 2>&1 || die "postgres not installed — run: bash install.sh"; }
+    [ "$redis" = 1 ] && { command -v redis-server >/dev/null 2>&1 || die "redis not installed — run: bash install.sh"; }
   fi
 
   if ! rootfs_ok "$nome"; then
-    info "instalando $img como container isolado (2–5 min, ~120 MB)"
+    info "installing $img as an isolated container (2-5 min, ~120 MB)"
     proot-distro install "$img" --name "$alias" -q \
-      || die "falha ao instalar '$img'. Veja: proot-distro install $img --name $alias"
-    rootfs_ok "$nome" || die "container não foi criado. Veja: proot-distro list"
+      || die "failed to install '$img'. See: proot-distro install $img --name $alias"
+    rootfs_ok "$nome" || die "container was not created. See: proot-distro list"
   else
-    ok "container $alias já existe"
+    ok "container $alias already exists"
   fi
 
   local rf; rf=$(rootfs_of "$nome")
   local pscript="$ETC_DIR/provision-project.sh"
   [ -f "$pscript" ] || pscript="$SELF_DIR/../etc/provision-project.sh"
-  [ -f "$pscript" ] || die "provision-project.sh não encontrado — rode: bash install.sh"
-  info "provisionando runtime (5–20 min no celular: o apt dentro do proot é lento)"
+  [ -f "$pscript" ] || die "provision-project.sh not found — run: bash install.sh"
+  info "provisioning runtime (5-20 min on the phone: apt inside proot is slow)"
   mkdir -p "$rf/root" "$rf/srv/app" "$rf/srv/logs" "$rf/etc/supervisor/conf.d"
   cp "$pscript" "$rf/root/.vps-provision.sh"
   chmod +x "$rf/root/.vps-provision.sh"
   proot-distro login "$alias" -- bash /root/.vps-provision.sh \
       --tipo "$tipo" --nome "$nome"
 
-  # ---------------------------------------------------------------- bancos
-  # (criados depois do bloco de meta, que recria o meta.env do zero)
+  # ---------------------------------------------------------------- databases
+  # (created after the meta block, which recreates meta.env from scratch)
 
-  # ---------------------------------------------------------------- código
+  # ---------------------------------------------------------------- code
   if [ -n "$repo" ]; then
-    info "clonando $repo"
+    info "cloning $repo"
     proot-distro login "$alias" -- bash -lc "rm -rf /srv/app && cd /srv && git clone '$repo' app" \
-      || die "git clone falhou (repo privado? coloque a chave dentro do container)"
+      || die "git clone failed (private repo? put the key inside the container)"
   fi
 
   # ---------------------------------------------------------------- scaffold
   mkdir -p "$rf/srv/app" "$rf/srv/logs" "$rf/etc/supervisor/conf.d"
   [ -f "$rf/srv/app/start.sh" ] || cat > "$rf/srv/app/start.sh" <<'EOF'
 #!/usr/bin/env bash
-# start.sh — o que o Supervisor executa. Normalmente você não precisa mexer:
-# ajuste START_CMD em /srv/app.env (vpsctl env <nome>).
+# start.sh — what Supervisor runs. Usually you do not need to touch it:
+# adjust START_CMD in /srv/app.env (vpsctl env <name>).
 set -euo pipefail
 cd /srv/app
 set -a
@@ -253,16 +253,16 @@ EOF
       python) build_cmd='uv sync --frozen || uv sync' ;;
     esac
 
-    # Sem repo, o projeto precisa responder alguma coisa: um "hello" mínimo,
-    # sem dependências, para `curl` funcionar no primeiro minuto. Antes disso o
-    # scaffold apontava para app:app (uvicorn) sem existir app.py, e o Supervisor
-    # ficava em loop de restart com a porta 9001 fechada.
+    # Without a repo, the project needs to answer something: a minimal "hello",
+    # with no dependencies, so `curl` works in the first minute. Before this the
+    # scaffold pointed to app:app (uvicorn) without an app.py, and Supervisor
+    # stayed in a restart loop with port 9001 closed.
     if [ -z "$repo" ] && [ ! -f "$rf/srv/app/app.py" ] && [ ! -f "$rf/srv/app/index.js" ]; then
       case "$tipo" in
         python)
           cat > "$rf/srv/app/app.py" <<'EOF'
-# hello mínimo — troque pelo seu código (vpsctl deploy <nome> depois)
-# Sem dependências: só a stdlib, para subir mesmo sem `uv sync`.
+# minimal hello — replace with your code (vpsctl deploy <name> later)
+# No dependencies: stdlib only, to start even without `uv sync`.
 import os
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
@@ -283,13 +283,13 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"hello em 127.0.0.1:{PORT}", flush=True)
+    print(f"hello on 127.0.0.1:{PORT}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
 EOF
           build_cmd="" ;;
         node)
           cat > "$rf/srv/app/index.js" <<'EOF'
-// hello mínimo — troque pelo seu código (vpsctl deploy <nome> depois)
+// minimal hello — replace with your code (vpsctl deploy <name> later)
 import http from "node:http";
 
 const porta = Number(process.env.PORT ?? 9001);
@@ -301,7 +301,7 @@ http
     res.end(corpo);
   })
   .listen(porta, "127.0.0.1", () =>
-    console.log(`hello em 127.0.0.1:${porta}`),
+    console.log(`hello on 127.0.0.1:${porta}`),
   );
 EOF
           build_cmd="" ;;
@@ -309,18 +309,18 @@ EOF
     fi
 
     {
-      echo "# app.env — variáveis do projeto. Editável: vpsctl env $nome"
+      echo "# app.env — project variables. Editable: vpsctl env $nome"
       env_line PORT "$port"
       env_line NODE_ENV production
       echo ""
-      echo "# como construir (vazio = nada a fazer)"
+      echo "# how to build (empty = nothing to do)"
       env_line BUILD_CMD "$build_cmd"
       echo ""
-      echo "# como iniciar (roda dentro de /srv/app, com \$PORT disponível)"
+      echo "# how to start (runs inside /srv/app, with \$PORT available)"
       env_line START_CMD "$start_cmd"
       echo ""
-      [ -n "$pgport" ]    && echo "# banco já provisionado em /etc/vps/banco.env (DATABASE_URL)"
-      [ -n "$redisport" ] && echo "# redis em /etc/vps/banco.env (REDIS_URL)"
+      [ -n "$pgport" ]    && echo "# database already provisioned in /etc/vps/banco.env (DATABASE_URL)"
+      [ -n "$redisport" ] && echo "# redis in /etc/vps/banco.env (REDIS_URL)"
       true
     } > "$rf/srv/app.env"
   fi
@@ -363,10 +363,10 @@ EOF
   set_meta "$nome" CRIADO "$(date -Iseconds)"
   [ -n "$repo" ] && set_meta "$nome" REPO "$repo"
 
-  # ---------------------------------------------------------------- bancos
+  # ---------------------------------------------------------------- databases
   if [ "$db" = 1 ]; then
-    info "criando banco e usuário do projeto"
-    db_create_project "$nome" >/dev/null || die "não consegui criar o banco (veja: vpsctl doctor)"
+    info "creating project database and user"
+    db_create_project "$nome" >/dev/null || die "could not create the database (see: vpsctl doctor)"
   fi
   [ "$redis" = 1 ] && redis_ensure >/dev/null 2>&1 || true
   write_banco_env "$nome" "$rf"
@@ -375,41 +375,41 @@ EOF
   gen_caddyfile >/dev/null; reload_caddy
 
   hr
-  ok "projeto '$nome' criado"
-  printf '  %-12s %s\n' "tipo" "$tipo ($img)"
-  printf '  %-12s %s\n' "porta" "$port"
+  ok "project '$nome' created"
+  printf '  %-12s %s\n' "type" "$tipo ($img)"
+  printf '  %-12s %s\n' "port" "$port"
   [ -n "$pgport" ]    && printf '  %-12s %s\n' "postgres" "127.0.0.1:$pgport db=$(get_meta "$nome" PG_DB) user=$(get_meta "$nome" PG_USER)"
   [ -n "$redisport" ] && printf '  %-12s %s\n' "redis" "127.0.0.1:$redisport db=$(get_meta "$nome" REDIS_DB)"
-  printf '  %-12s %s\n' "código" "/srv/app (dentro do container)"
+  printf '  %-12s %s\n' "code" "/srv/app (inside the container)"
   printf '  %-12s %s\n' "env" "vpsctl env $nome"
   printf '  %-12s %s\n' "logs" "vpsctl logs $nome -f"
   hr
-  info "próximos passos:"
-  echo "  1. vpsctl ssh $nome          # entre e coloque seu código em /srv/app"
-  echo "  2. vpsctl env $nome          # ajuste BUILD_CMD e START_CMD"
+  info "next steps:"
+  echo "  1. vpsctl ssh $nome          # enter and put your code in /srv/app"
+  echo "  2. vpsctl env $nome          # adjust BUILD_CMD and START_CMD"
   echo "  3. vpsctl deploy $nome       # build + restart"
-  echo "  4. vpsctl expose $nome app.seudominio.com"
+  echo "  4. vpsctl expose $nome app.example.com"
 }
 
 # ---------------------------------------------------------------- deploy
 cmd_deploy() {
-  local nome="${1:-}"; [ -n "$nome" ] || die "uso: vpsctl deploy <nome>"
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' não existe"
+  local nome="${1:-}"; [ -n "$nome" ] || die "usage: vpsctl deploy <name>"
+  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
   local tipo; tipo=$(get_meta "$nome" TIPO)
 
   if [ "$tipo" = "static" ]; then
     local build; build=$(get_app_env "$nome" BUILD_CMD || true)
     if [ -n "$build" ]; then
-      info "build estático (Termux): $build"
+      info "static build (Termux): $build"
       ( cd "$APPS_DIR/$nome" && bash -lc "$build" )
     fi
-    reload_caddy; ok "estático recarregado"
+    reload_caddy; ok "static site reloaded"
     return 0
   fi
 
   if [ "$tipo" = "imagem" ]; then
     restart_project "$nome"
-    ok "imagem '$nome' reiniciada"
+    ok "image '$nome' restarted"
     return 0
   fi
 
@@ -417,18 +417,18 @@ cmd_deploy() {
   if [ -n "$build" ]; then
     info "build: $build"
     proot-distro login "$(container_of "$nome")" -- bash -lc "cd /srv/app && $build" \
-      || die "build falhou (veja a saída acima)"
+      || die "build failed (see the output above)"
   fi
-  info "reiniciando serviço"
+  info "restarting service"
   proot-distro login "$(container_of "$nome")" -- supervisorctl restart app >/dev/null 2>&1 || true
   sleep 2
-  ok "deploy de '$nome' concluído"
+  ok "deploy of '$nome' complete"
 }
 
-# ---------------------------------------------------------------- ciclo de vida
+# ---------------------------------------------------------------- lifecycle
 cmd_up() {
   local nome="${1:-}"
-  [ -n "$nome" ] || die "uso: vpsctl up <nome|all>"
+  [ -n "$nome" ] || die "usage: vpsctl up <name|all>"
   if [ "$nome" = "all" ]; then
     for n in $(list_apps); do
       set_meta "$n" ENABLED 1
@@ -436,7 +436,7 @@ cmd_up() {
     done
     reload_caddy; return 0
   fi
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' não existe"
+  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
   set_meta "$nome" ENABLED 1
   [ "$(get_meta "$nome" TIPO)" = "static" ] || start_project "$nome"
   reload_caddy
@@ -444,7 +444,7 @@ cmd_up() {
 
 cmd_down() {
   local nome="${1:-}"
-  [ -n "$nome" ] || die "uso: vpsctl down <nome|all>"
+  [ -n "$nome" ] || die "usage: vpsctl down <name|all>"
   if [ "$nome" = "all" ]; then
     for n in $(list_apps); do
       set_meta "$n" ENABLED 0
@@ -452,7 +452,7 @@ cmd_down() {
     done
     reload_caddy; return 0
   fi
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' não existe"
+  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
   set_meta "$nome" ENABLED 0
   [ "$(get_meta "$nome" TIPO)" = "static" ] || stop_project "$nome"
   reload_caddy
@@ -460,7 +460,7 @@ cmd_down() {
 
 cmd_restart() {
   local nome="${1:-}"
-  [ -n "$nome" ] || die "uso: vpsctl restart <nome|all>"
+  [ -n "$nome" ] || die "usage: vpsctl restart <name|all>"
   if [ "$nome" = "all" ]; then
     for n in $(list_apps); do
       [ "$(get_meta "$n" TIPO)" = "static" ] || restart_project "$n"
@@ -468,10 +468,10 @@ cmd_restart() {
     reload_caddy
     return 0
   fi
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' não existe"
+  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
   if [ "$(get_meta "$nome" TIPO)" = "static" ]; then reload_caddy; return 0; fi
   restart_project "$nome"
-  ok "$nome reiniciado"
+  ok "$nome restarted"
 }
 
 # ---------------------------------------------------------------- logs / env / ssh / cp
@@ -479,40 +479,40 @@ cmd_logs() {
   local nome="${1:-}" follow=0
   shift || true
   [ "${1:-}" = "-f" ] && follow=1
-  [ -n "$nome" ] || die "uso: vpsctl logs <nome> [-f]"
+  [ -n "$nome" ] || die "usage: vpsctl logs <name> [-f]"
   local rf; rf=$(rootfs_of "$nome")
   local files=()
   [ -f "$rf/srv/logs/app.err.log" ]       && files+=("$rf/srv/logs/app.err.log")
   [ -f "$rf/srv/logs/app.out.log" ]       && files+=("$rf/srv/logs/app.out.log")
   [ -f "$rf/srv/logs/supervisord.log" ]   && files+=("$rf/srv/logs/supervisord.log")
   [ -f "$LOG_DIR/$nome.log" ]             && files+=("$LOG_DIR/$nome.log")
-  [ ${#files[@]} -eq 0 ] && die "sem logs ainda para $nome"
+  [ ${#files[@]} -eq 0 ] && die "no logs yet for $nome"
   if [ "$follow" = 1 ]; then tail -n 60 -f "${files[@]}"; else tail -n 120 "${files[@]}"; fi
 }
 
 cmd_env() {
-  local nome="${1:-}"; [ -n "$nome" ] || die "uso: vpsctl env <nome>"
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' não existe"
+  local nome="${1:-}"; [ -n "$nome" ] || die "usage: vpsctl env <name>"
+  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
   local f; f=$(app_env_path "$nome")
-  [ -f "$f" ] || die "app.env não encontrado para $nome"
+  [ -f "$f" ] || die "app.env not found for $nome"
   "${EDITOR:-nano}" "$f"
 }
 
 cmd_ssh() {
-  local nome="${1:-}"; [ -n "$nome" ] || die "uso: vpsctl ssh <nome>"
-  [ "$(get_meta "$nome" TIPO)" = "static" ] && die "projeto estático não tem shell"
-  info "entrando em $(container_of "$nome") (saia com 'exit')"
+  local nome="${1:-}"; [ -n "$nome" ] || die "usage: vpsctl ssh <name>"
+  [ "$(get_meta "$nome" TIPO)" = "static" ] && die "static project has no shell"
+  info "entering $(container_of "$nome") (exit with 'exit')"
   proot-distro login "$(container_of "$nome")"
 }
 
-# copia arquivos do Termux para dentro do container (útil para .csv, .sql, segredos)
+# copies files from Termux into the container (useful for .csv, .sql, secrets)
 cmd_cp() {
   local nome="${1:-}" origem="${2:-}" destino="${3:-}" rf
   [ -n "$nome" ] && [ -n "$origem" ] && [ -n "$destino" ] \
-    || die "uso: vpsctl cp <nome> <arquivo_no_termux> <destino_dentro_do_container>
-  ex: vpsctl cp sma ~/storage/downloads/base.csv.xz /srv/data/"
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' não existe"
-  [ -e "$origem" ] || { origem="$HOME/storage/downloads/$origem"; [ -e "$origem" ] || die "não achei: $origem"; }
+    || die "usage: vpsctl cp <name> <file_on_termux> <destination_inside_container>
+  e.g.: vpsctl cp sma ~/storage/downloads/base.csv.xz /srv/data/"
+  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
+  [ -e "$origem" ] || { origem="$HOME/storage/downloads/$origem"; [ -e "$origem" ] || die "not found: $origem"; }
 
   if [ "$(get_meta "$nome" TIPO)" = "static" ]; then
     rf="$APPS_DIR/$nome/site"
@@ -522,7 +522,7 @@ cmd_cp() {
     proot-distro login "$(container_of "$nome")" -- mkdir -p "$(dirname "$destino")" >/dev/null 2>&1 || true
     proot-distro copy -r "$origem" "$(container_of "$nome"):$destino"
   fi
-  ok "copiado para $destino (dentro de $nome)"
+  ok "copied to $destino (inside $nome)"
   return 0
 }
 
@@ -530,7 +530,7 @@ cmd_cp() {
 cmd_ls() {
   local nome tipo porta dominio pg estado
   hr
-  printf '%-16s %-8s %-7s %-22s %-7s %s\n' "PROJETO" "TIPO" "PORTA" "DOMÍNIO" "PG" "ESTADO"
+  printf '%-16s %-8s %-7s %-22s %-7s %s\n' "PROJECT" "TYPE" "PORT" "DOMAIN" "PG" "STATUS"
   hr
   for nome in $(list_apps); do
     tipo=$(get_meta "$nome" TIPO || echo "?")
@@ -539,7 +539,7 @@ cmd_ls() {
     pg=$(get_meta "$nome" PG_PORT || echo "-")
     [ -z "$porta" ] && porta="-"; [ -z "$dominio" ] && dominio="-"; [ -z "$pg" ] && pg="-"
     if [ "$tipo" = "static" ]; then
-      estado="estático"
+      estado="static"
     elif pid_alive "$STATE_DIR/$nome.pid"; then
       estado="up"
     else
@@ -550,28 +550,28 @@ cmd_ls() {
   hr
   local ram
   if [ "$(mem_total_mb)" -gt 0 ] 2>/dev/null; then
-    ram="RAM livre: $(mem_available_mb) MB de $(mem_total_mb) MB"
+    ram="Free RAM: $(mem_available_mb) MB of $(mem_total_mb) MB"
   else
-    ram="RAM: n/d"
+    ram="RAM: n/a"
   fi
-  printf '%s%s · disco livre: %s GB · apps: %s%s\n' \
+  printf '%s%s · free disk: %s GB · apps: %s%s\n' \
     "$C_DIM" "$ram" "$(disk_free_gb)" "$(list_apps | wc -l | tr -d ' ')" "$C_RESET"
 }
 
 # ---------------------------------------------------------------- expose
-# ---------------------------------------------------------------- público (sem domínio)
-# vpsctl publico                → mostra as URLs públicas
-# vpsctl publico <nome> [/rota] → publica por caminho (Tailscale Funnel)
-# vpsctl privado <nome>         → tira do ar público
+# ---------------------------------------------------------------- public (no domain)
+# vpsctl publico                → shows the public URLs
+# vpsctl publico <name> [/route] → publishes by path (Tailscale Funnel)
+# vpsctl privado <name>         → takes it off the public internet
 cmd_publico() {
   local nome="${1:-}" caminho="${2:-}"
   ts_ensure >/dev/null 2>&1 || true
 
   if [ -z "$nome" ]; then
-    hr; echo "${C_BLD}público — Tailscale Funnel${C_RESET}"; hr
+    hr; echo "${C_BLD}public — Tailscale Funnel${C_RESET}"; hr
     if ! ts_ready; then
-      warn "tailscale não conectado"
-      info "rode: vpsctl edge tailscale"
+      warn "tailscale not connected"
+      info "run: vpsctl edge tailscale"
       return 1
     fi
     local host; host=$(ts_host)
@@ -584,114 +584,114 @@ cmd_publico() {
       done
     else
       echo
-      note "nenhum projeto publicado — use: vpsctl publico <nome>"
+      note "no projects published — use: vpsctl publico <name>"
     fi
     hr
     return 0
   fi
 
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' não existe"
-  [ "$(get_meta "$nome" TIPO)" = "static" ] || rootfs_ok "$nome" || die "'$nome' sem container — rode: vpsctl new"
+  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
+  [ "$(get_meta "$nome" TIPO)" = "static" ] || rootfs_ok "$nome" || die "'$nome' has no container — run: vpsctl new"
   [ -n "$caminho" ] || caminho="/$nome"
   case "$caminho" in /*) ;; *) caminho="/$caminho" ;; esac
   caminho="${caminho%/}"
-  [ -n "$caminho" ] || die "caminho inválido"
-  case "$caminho" in *[!a-zA-Z0-9/_-]*) die "use só letras, números, - e _ no caminho" ;; esac
+  [ -n "$caminho" ] || die "invalid path"
+  case "$caminho" in *[!a-zA-Z0-9/_-]*) die "use only letters, numbers, - and _ in the path" ;; esac
 
-  # Um app é público OU por domínio OU por caminho — nunca os dois.
+  # An app is public EITHER by domain OR by path — never both.
   set_meta "$nome" PATH "$caminho"
   set_meta "$nome" DOMAIN ""
 
   if ! ts_ready; then
-    warn "tailscale não conectado — a rota ficou salva e sobe quando conectar"
-    info "rode: vpsctl edge tailscale"
+    warn "tailscale not connected — the route is saved and will come up when it connects"
+    info "run: vpsctl edge tailscale"
     return 1
   fi
   funnel_sync || return 1
   local host; host=$(ts_host)
   hr
-  ok "$nome publicado"
+  ok "$nome published"
   printf '  %-12s %s\n' "url" "https://$host$caminho"
-  printf '  %-12s %s\n' "caminho" "$caminho (o prefixo é removido antes de chegar no app)"
-  printf '  %-12s %s\n' "tirar" "vpsctl privado $nome"
+  printf '  %-12s %s\n' "path" "$caminho (the prefix is stripped before reaching the app)"
+  printf '  %-12s %s\n' "take down" "vpsctl privado $nome"
   hr
 }
 
 cmd_privado() {
   local nome="${1:-}"
-  [ -n "$nome" ] || die "uso: vpsctl privado <nome>"
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' não existe"
+  [ -n "$nome" ] || die "usage: vpsctl privado <name>"
+  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
   set_meta "$nome" PATH ""
   funnel_sync >/dev/null 2>&1 || true
   gen_caddyfile >/dev/null; reload_caddy
-  ok "'$nome' saiu do ar público (o acesso local e pela tailnet continua)"
+  ok "'$nome' is no longer public (local and tailnet access still work)"
 }
 
-# ---------------------------------------------------------------- túnel rápido
-# Cloudflare Tunnel sem conta/domínio: URL pública aleatória, muda a cada
-# restart. Para webhook, demo, "olha aqui rapidinho" — não para endereço fixo.
+# ---------------------------------------------------------------- quick tunnel
+# Cloudflare Tunnel without account/domain: random public URL, changes on every
+# restart. For webhooks, demos, "take a quick look" — not for a fixed address.
 cmd_rapido() {
   local alvo="${1:-}"
   case "$alvo" in
     ""|status)
-      hr; echo "${C_BLD}túnel rápido (Cloudflare, sem conta)${C_RESET}"; hr
+      hr; echo "${C_BLD}quick tunnel (Cloudflare, no account)${C_RESET}"; hr
       if quick_running; then
         local u; u=$(quick_url)
-        ok "no ar"
-        printf '  %-12s %s\n' "url" "${u:-subindo...}"
-        printf '  %-12s %s\n' "parar" "vpsctl rapido off"
+        ok "up"
+        printf '  %-12s %s\n' "url" "${u:-starting...}"
+        printf '  %-12s %s\n' "stop" "vpsctl rapido off"
       else
-        note "parado — use: vpsctl rapido <projeto>"
+        note "stopped — use: vpsctl rapido <project>"
       fi
       hr ;;
     off|stop)
-      quick_stop; ok "túnel rápido encerrado" ;;
+      quick_stop; ok "quick tunnel stopped" ;;
     *)
-      [ -d "$APPS_DIR/$alvo" ] || die "'$alvo' não existe"
+      [ -d "$APPS_DIR/$alvo" ] || die "'$alvo' does not exist"
       local porta; porta=$(get_meta "$alvo" PORT 2>/dev/null || true)
-      [ -n "$porta" ] || die "'$alvo' não tem porta (estático sem porta?)"
-      info "abrindo túnel para $alvo (:$porta)"
+      [ -n "$porta" ] || die "'$alvo' has no port (static without a port?)"
+      info "opening tunnel for $alvo (:$porta)"
       local url; url=$(quick_start "$porta") || return 1
       hr
-      ok "$alvo público (temporário)"
+      ok "$alvo public (temporary)"
       printf '  %-12s %s\n' "url" "$url"
-      printf '  %-12s %s\n' "atenção" "esta URL muda se o túnel reiniciar"
-      printf '  %-12s %s\n' "parar" "vpsctl rapido off"
+      printf '  %-12s %s\n' "warning" "this URL changes if the tunnel restarts"
+      printf '  %-12s %s\n' "stop" "vpsctl rapido off"
       hr ;;
   esac
 }
 
 cmd_expose() {
   local nome="${1:-}" dominio="${2:-}"
-  [ -n "$nome" ] && [ -n "$dominio" ] || die "uso: vpsctl expose <nome> <dominio>  (ex: vpsctl expose sma sma.seudominio.com)"
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' não existe"
+  [ -n "$nome" ] && [ -n "$dominio" ] || die "usage: vpsctl expose <name> <domain>  (e.g.: vpsctl expose sma sma.example.com)"
+  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
   set_meta "$nome" DOMAIN "$dominio"
   gen_caddyfile >/dev/null; reload_caddy
   local pronto=1
 
   if [ -n "$TUNNEL_TOKEN" ]; then
-    warn "túnel em modo token (dashboard): adicione no painel da Cloudflare o hostname"
+    warn "tunnel in token mode (dashboard): add the hostname in the Cloudflare dashboard"
     echo "   $dominio  ->  http://127.0.0.1:$EDGE_HTTP_PORT   (Host header: $dominio)"
     pronto=0
   elif [ -f "$EDGE_DIR/credentials.json" ]; then
     gen_tunnel_config >/dev/null
     if cf tunnel route dns "$TUNNEL_NAME" "$dominio" 2>/dev/null; then
-      ok "DNS CNAME criado para $dominio"
+      ok "DNS CNAME created for $dominio"
     else
-      warn "não consegui criar o DNS. Crie manualmente: CNAME $dominio -> $(cat "$EDGE_DIR/tunnel-id" 2>/dev/null).cfargotunnel.com"
+      warn "could not create the DNS record. Create it manually: CNAME $dominio -> $(cat "$EDGE_DIR/tunnel-id" 2>/dev/null).cfargotunnel.com"
     fi
     stop_pidfile "$STATE_DIR/cloudflared.pid"; start_tunnel || pronto=0
   else
-    warn "túnel não configurado ainda: rode 'vpsctl edge setup'"
+    warn "tunnel not configured yet: run 'vpsctl edge setup'"
     pronto=0
   fi
 
-  pid_alive "$STATE_DIR/caddy.pid" || { warn "caddy fora do ar: vpsctl edge restart"; pronto=0; }
+  pid_alive "$STATE_DIR/caddy.pid" || { warn "caddy is down: vpsctl edge restart"; pronto=0; }
 
   if [ "$pronto" = 1 ]; then
-    ok "$nome publicado em https://$dominio"
+    ok "$nome published at https://$dominio"
   else
-    info "rota criada para $dominio; falta o item acima para responder na internet"
+    info "route created for $dominio; the item above is still missing to respond on the internet"
   fi
 }
 
@@ -701,7 +701,7 @@ cmd_edge() {
   case "$sub" in
     setup)  edge_setup "${2:-}" ;;
     up)     start_caddy || true; start_tunnel || true ;;
-    down)   stop_pidfile "$STATE_DIR/cloudflared.pid"; stop_pidfile "$STATE_DIR/caddy.pid"; ok "edge parado" ;;
+    down)   stop_pidfile "$STATE_DIR/cloudflared.pid"; stop_pidfile "$STATE_DIR/caddy.pid"; ok "edge stopped" ;;
     restart) stop_pidfile "$STATE_DIR/cloudflared.pid"; stop_pidfile "$STATE_DIR/caddy.pid"; start_caddy || true; start_tunnel || true ;;
     logs)   tail -n 80 -f "$LOG_DIR/caddy.log" "$LOG_DIR/cloudflared.log" 2>/dev/null || true ;;
     tailscale|ts) edge_tailscale ;;
@@ -709,19 +709,19 @@ cmd_edge() {
   esac
 }
 
-# Sobe o tailscaled e, se ainda não houver login, imprime a URL para entrar.
-# O login é sempre feito por você no navegador — o kit nunca pede sua senha.
+# Starts tailscaled and, if not logged in yet, prints the URL to log in.
+# Login is always done by you in the browser — the kit never asks for your password.
 edge_tailscale() {
   ts_ensure >/dev/null 2>&1 || true
   if ! ts_running; then
-    die "não consegui subir o tailscaled (veja $LOG_DIR/tailscaled.log)"
+    die "could not start tailscaled (see $LOG_DIR/tailscaled.log)"
   fi
   if ts_ready; then
-    ok "tailscale conectado como $(ts_host)"
-    info "publique projetos com: vpsctl publico <nome>"
+    ok "tailscale connected as $(ts_host)"
+    info "publish projects with: vpsctl publico <name>"
     return 0
   fi
-  info "gerando link de login..."
+  info "generating login link..."
   local log="$LOG_DIR/tailscale-up.log" url
   : > "$log"
   setsid nohup "$TS_BIN" --socket="$TS_SOCK" up --hostname=fold6 \
@@ -733,14 +733,14 @@ edge_tailscale() {
   done
   if [ -n "$url" ]; then
     hr
-    echo "${C_BLD}Entre no Tailscale (grátis) por este link:${C_RESET}"
+    echo "${C_BLD}Log in to Tailscale (free) using this link:${C_RESET}"
     echo
     echo "  $url"
     echo
-    note "o link vale ~1 hora e é só desta máquina (hostname: fold6)"
+    note "the link is valid for ~1 hour and is only for this machine (hostname: fold6)"
     hr
   else
-    warn "não saiu link novo — se já está logado, rode: vpsctl publico <nome>"
+    warn "no new link was printed — if already logged in, run: vpsctl publico <name>"
   fi
 }
 
@@ -749,55 +749,55 @@ edge_status() {
   printf 'caddy:       %s\n' "$(pid_alive "$STATE_DIR/caddy.pid" && echo "up (:${EDGE_HTTP_PORT})" || echo "down")"
   printf 'cloudflared: %s\n' "$(pid_alive "$STATE_DIR/cloudflared.pid" && echo "up" || echo "down")"
   if command -v curl >/dev/null 2>&1; then
-    printf 'health:      %s\n' "$(curl -fsS --max-time 3 "http://127.0.0.1:$EDGE_HTTP_PORT/__vps/health" 2>/dev/null || echo "sem resposta")"
+    printf 'health:      %s\n' "$(curl -fsS --max-time 3 "http://127.0.0.1:$EDGE_HTTP_PORT/__vps/health" 2>/dev/null || echo "no response")"
   fi
-  printf 'modo túnel:  %s\n' "$([ -n "$TUNNEL_TOKEN" ] && echo token || ([ -f "$EDGE_DIR/credentials.json" ] && echo local || echo "não configurado"))"
+  printf 'tunnel mode: %s\n' "$([ -n "$TUNNEL_TOKEN" ] && echo token || ([ -f "$EDGE_DIR/credentials.json" ] && echo local || echo "not configured"))"
   hr
 }
 
 edge_setup() {
   local modo="${1:-}"
   if [ -n "$TUNNEL_TOKEN" ]; then
-    ok "token do túnel já está em $ETC_DIR/global.env"
+    ok "tunnel token is already in $ETC_DIR/global.env"
     start_tunnel; return 0
   fi
   if [ -f "$EDGE_DIR/credentials.json" ]; then
-    ok "credenciais do túnel presentes"
+    ok "tunnel credentials present"
     start_tunnel; return 0
   fi
 
   if [ "$modo" = "--local" ]; then
-    info "login na Cloudflare (abra a URL que vai aparecer, em qualquer dispositivo)"
-    cf tunnel login < /dev/tty || die "login não concluído"
-    info "criando túnel '$TUNNEL_NAME'"
+    info "Cloudflare login (open the URL that appears, on any device)"
+    cf tunnel login < /dev/tty || die "login not completed"
+    info "creating tunnel '$TUNNEL_NAME'"
     local uuid
     uuid=$(cf tunnel create "$TUNNEL_NAME" 2>&1 | grep -oE '[0-9a-f]{8}-[0-9a-f-]{27}' | head -1)
-    [ -n "$uuid" ] || die "não consegui determinar o UUID do túnel"
+    [ -n "$uuid" ] || die "could not determine the tunnel UUID"
     cp "$HOME/.cloudflared/$uuid.json" "$EDGE_DIR/credentials.json"
     chmod 600 "$EDGE_DIR/credentials.json" 2>/dev/null || true
     echo "$uuid" > "$EDGE_DIR/tunnel-id"
-    ok "credenciais em $EDGE_DIR/credentials.json"
+    ok "credentials at $EDGE_DIR/credentials.json"
     start_tunnel
     return 0
   fi
 
   cat <<EOF
-${C_BLD}Túnel ainda não configurado.${C_RESET} Duas opções:
+${C_BLD}Tunnel not configured yet.${C_RESET} Two options:
 
-  ${C_BLD}A) Modo token (mais fácil, recomendado)${C_RESET}
+  ${C_BLD}A) Token mode (easiest, recommended)${C_RESET}
      1. dash.cloudflare.com → Zero Trust → Networks → Tunnels → Create a tunnel
-     2. Tipo "Cloudflared", copie o token do comando mostrado
-     3. Cole em $ETC_DIR/global.env:
-          TUNNEL_TOKEN=cole_o_token_aqui
-     4. Rode: vpsctl edge setup
-     5. Para cada domínio, adicione no painel do túnel:
-          Public hostname: app.seudominio.com → http://127.0.0.1:$EDGE_HTTP_PORT
+     2. Type "Cloudflared", copy the token from the shown command
+     3. Paste into $ETC_DIR/global.env:
+          TUNNEL_TOKEN=paste_your_token_here
+     4. Run: vpsctl edge setup
+     5. For each domain, add in the tunnel dashboard:
+          Public hostname: app.example.com → http://127.0.0.1:$EDGE_HTTP_PORT
 
-  ${C_BLD}B) Modo local (automatiza DNS; precisa de navegador)${C_RESET}
+  ${C_BLD}B) Local mode (automates DNS; needs a browser)${C_RESET}
      vpsctl edge setup --local
 
-Sem túnel, o VPS funciona igual — só não fica acessível pela internet.
-Acesso privado continua pelo Tailscale.
+Without a tunnel, the VPS still works — it is just not reachable from the internet.
+Private access still works via Tailscale.
 EOF
 }
 
@@ -810,222 +810,222 @@ cmd_backup() {
       backup_status
       hr
       if [ -s "$LOG_DIR/backup.log" ]; then
-        echo; echo "${C_BLD}últimas execuções${C_RESET}"
+        echo; echo "${C_BLD}latest runs${C_RESET}"
         tail -n 6 "$LOG_DIR/backup.log" | sed 's/^/  /'
       fi ;;
     drive)
       echo "${C_BLD}Google Drive (rclone)${C_RESET}"
       echo
       if ! command -v rclone >/dev/null 2>&1; then
-        echo "1) instale o rclone:"
+        echo "1) install rclone:"
         echo "     pkg install rclone"
         echo
       fi
-      echo "1) autorize sua conta Google (abre uma URL; cole o código de volta):"
+      echo "1) authorize your Google account (opens a URL; paste the code back):"
       echo "     rclone config"
-      echo "     → n) new remote · nome: gdrive · tipo: drive"
-      echo "     → client_id e client_secret: deixe vazio (Enter) para usar o padrão"
-      echo "     → scope: 1 (drive completo) · root_folder_id: Enter"
+      echo "     → n) new remote · name: gdrive · type: drive"
+      echo "     → client_id and client_secret: leave empty (Enter) to use the default"
+      echo "     → scope: 1 (full drive) · root_folder_id: Enter"
       echo "     → service_account: n · Edit advanced config: n"
-      echo "     → Use auto config: y (abre o navegador) e autorize"
+      echo "     → Use auto config: y (opens the browser) and authorize"
       echo
-      echo "2) teste:"
+      echo "2) test:"
       echo "     rclone lsd gdrive:"
       echo
-      echo "3) aponte o destino no $ETC_DIR/global.env:"
+      echo "3) point the destination in $ETC_DIR/global.env:"
       echo '     RCLONE_REMOTE=gdrive:backups/fold6'
       echo
-      echo "4) rode um backup de prova:"
+      echo "4) run a test backup:"
       echo "     vpsctl backup"
       echo
-      note "o arquivo inclui segredos.tgz (chaves do túnel, tailnet e SSH): deixe a pasta do Drive privada" ;;
+      note "the archive includes segredos.tgz (tunnel, tailnet and SSH keys): keep the Drive folder private" ;;
     senha|recuperacao|recuperação)
       backup_recovery_publicar ;;
     init)
-      command -v restic >/dev/null 2>&1 || die "restic não instalado (pkg install restic)"
-      [ -n "${RESTIC_REPOSITORY:-}" ] || die "defina RESTIC_REPOSITORY em $ETC_DIR/global.env (ex.: rclone:gdrive:backups/fold6)"
+      command -v restic >/dev/null 2>&1 || die "restic not installed (pkg install restic)"
+      [ -n "${RESTIC_REPOSITORY:-}" ] || die "set RESTIC_REPOSITORY in $ETC_DIR/global.env (e.g.: rclone:gdrive:backups/fold6)"
       if [ -s "$RESTIC_PASS" ]; then
-        ok "senha do repositório já existe em $RESTIC_PASS (não vou sobrescrever)"
+        ok "repository password already exists at $RESTIC_PASS (will not overwrite)"
       else
         mkdir -p "$ETC_DIR"
         openssl rand -base64 24 > "$RESTIC_PASS" 2>/dev/null || head -c 32 /dev/urandom | base64 > "$RESTIC_PASS"
         chmod 600 "$RESTIC_PASS"
-        warn "senha criada em $RESTIC_PASS"
-        note "SEM esta senha os snapshots são irrecuperáveis. Guarde no seu gerenciador de senhas."
+        warn "password created at $RESTIC_PASS"
+        note "WITHOUT this password the snapshots are unrecoverable. Store it in your password manager."
       fi
       restic_env
       if restic snapshots >/dev/null 2>&1; then
-        ok "repositório já existe"
+        ok "repository already exists"
       else
-        info "criando repositório em $RESTIC_REPOSITORY"
+        info "creating repository at $RESTIC_REPOSITORY"
         restic init 2>&1 | tail -2
       fi
       hr
       [ -n "${BACKUP_RECOVERY_REMOTE:-}" ] && backup_recovery_publicar
-      ok "pronto"; info "rode: vpsctl backup" ;;
+      ok "ready"; info "run: vpsctl backup" ;;
     agora|"")
-      info "backup agora"
+      info "backup now"
       local antes; antes=$(du -sm "${RESTIC_REPOSITORY#rclone:}" 2>/dev/null | cut -f1 || echo "")
-      backup_rodar || { warn "não gerei backup — veja $LOG_DIR/backup.log"; return 1; }
+      backup_rodar || { warn "backup was not created — see $LOG_DIR/backup.log"; return 1; }
       if restic_ok; then
         restic_env
         local linha; linha=$(restic snapshots --latest 1 2>/dev/null | sed -n '3p')
-        ok "snapshot no repositório"
+        ok "snapshot in repository"
         [ -n "$linha" ] && echo "  $linha"
-        info "retenção: ${RESTIC_KEEP_DAILY} diários · ${RESTIC_KEEP_WEEKLY} semanais · ${RESTIC_KEEP_MONTHLY} mensais"
+        info "retention: ${RESTIC_KEEP_DAILY} daily · ${RESTIC_KEEP_WEEKLY} weekly · ${RESTIC_KEEP_MONTHLY} monthly"
       else
         local arq; arq=$(ls -1t "$BACKUP_DIR"/*.tgz 2>/dev/null | head -1)
         if [ -n "$arq" ]; then
           ok "backup: $(basename "$arq") ($(du -sh "$arq" | cut -f1))"
-          [ -n "${RCLONE_REMOTE:-}" ] && info "enviado para $RCLONE_REMOTE"
+          [ -n "${RCLONE_REMOTE:-}" ] && info "uploaded to $RCLONE_REMOTE"
         fi
       fi ;;
     *)
-      die "uso: vpsctl backup [agora|status|drive|senha|init]" ;;
+      die "usage: vpsctl backup [agora|status|drive|senha|init]" ;;
   esac
 }
 
 # ---------------------------------------------------------------- doctor
 cmd_doctor() {
   local fail=0 app rf port pg
-  # diagnóstico não pode abortar no primeiro item que falha
+  # diagnostics must not abort on the first failing item
   set +e
-  hr; echo "${C_BLD}diagnóstico do VPS${C_RESET}"; hr
+  hr; echo "${C_BLD}VPS diagnostics${C_RESET}"; hr
 
-  check() { # descrição, status (0=ok)
+  check() { # description, status (0=ok)
     if [ "$2" -eq 0 ]; then printf '%s✔%s %s\n' "$C_GRN" "$C_RESET" "$1"
     else printf '%s✖%s %s\n' "$C_RED" "$C_RESET" "$1"; fail=$((fail + 1)); fi
   }
   note() { printf '%s•%s %s\n' "$C_DIM" "$C_RESET" "$1"; }
 
   if [ -z "${PREFIX:-}" ]; then
-    printf '%s✖%s rodando no Termux\n' "$C_RED" "$C_RESET"; fail=$((fail + 1))
+    printf '%s✖%s running in Termux\n' "$C_RED" "$C_RESET"; fail=$((fail + 1))
   else
-    printf '%s✔%s rodando no Termux\n' "$C_GRN" "$C_RESET"
+    printf '%s✔%s running in Termux\n' "$C_GRN" "$C_RESET"
   fi
 
-  command -v proot-distro >/dev/null 2>&1; check "proot-distro instalado" $?
+  command -v proot-distro >/dev/null 2>&1; check "proot-distro installed" $?
   if command -v proot-distro >/dev/null 2>&1; then
-    pd_v5; check "proot-distro 5.x (containers OCI)" $?
+    pd_v5; check "proot-distro 5.x (OCI containers)" $?
   fi
-  command -v curl >/dev/null 2>&1;          check "curl instalado" $?
-  command -v git >/dev/null 2>&1;           check "git instalado" $?
+  command -v curl >/dev/null 2>&1;          check "curl installed" $?
+  command -v git >/dev/null 2>&1;           check "git installed" $?
 
   [ -x "$EDGE_DIR/bin/caddy" ] && "$EDGE_DIR/bin/caddy" version >/dev/null 2>&1
-  check "caddy executável" $?
+  check "caddy executable" $?
   [ -x "$EDGE_DIR/bin/cloudflared" ] && "$EDGE_DIR/bin/cloudflared" --version >/dev/null 2>&1
-  check "cloudflared executável" $?
+  check "cloudflared executable" $?
 
-  pid_alive "$STATE_DIR/caddy.pid"; check "caddy rodando (:${EDGE_HTTP_PORT})" $?
+  pid_alive "$STATE_DIR/caddy.pid"; check "caddy running (:${EDGE_HTTP_PORT})" $?
   if command -v curl >/dev/null 2>&1; then
     curl -fsS --max-time 3 "http://127.0.0.1:$EDGE_HTTP_PORT/__vps/health" >/dev/null 2>&1
-    check "caddy respondendo /__vps/health" $?
+    check "caddy responding on /__vps/health" $?
   fi
 
-  # termux-wake-lock sai logo depois de pedir o lock, então não dá para
-  # procurá-lo por nome: o watchdog é quem mantém o lock enquanto roda.
+  # termux-wake-lock exits right after requesting the lock, so it cannot be
+  # found by name: the watchdog is what keeps the lock while running.
   if command -v pgrep >/dev/null 2>&1; then
-    pgrep -f "vps-runner.sh" >/dev/null 2>&1; check "watchdog (vps-runner) rodando" $?
+    pgrep -f "vps-runner.sh" >/dev/null 2>&1; check "watchdog (vps-runner) running" $?
   else
-    note "watchdog: não verificado (pkg install procps)"
+    note "watchdog: not verified (pkg install procps)"
   fi
-  [ -x "$HOME/.termux/boot/90-vps.sh" ]; check "script de boot do Termux:Boot" $?
+  [ -x "$HOME/.termux/boot/90-vps.sh" ]; check "Termux:Boot boot script" $?
 
-  # modo público sem domínio (opcional)
+  # public mode without a domain (optional)
   if ts_ok; then
-    ts_running; check "tailscaled rodando" $?
+    ts_running; check "tailscaled running" $?
     if ts_ready; then
       local th fst
       th=$(ts_host)
       note "tailnet: ${th:-?}"
       fst=$(timeout 15 "$TS_BIN" --socket="$TS_SOCK" funnel status 2>/dev/null || true)
       case "$fst" in
-        *"|--"*) check "funnel com rotas publicadas" 0 ;;
-        *)       note "funnel: nenhum projeto público (use: vpsctl publico <nome>)" ;;
+        *"|--"*) check "funnel with published routes" 0 ;;
+        *)       note "funnel: no public projects (use: vpsctl publico <name>)" ;;
       esac
     else
-      note "tailscale: sem login (vpsctl edge tailscale)"
+      note "tailscale: not logged in (vpsctl edge tailscale)"
     fi
   else
-    note "tailscale: não instalado (opcional, p/ publicar sem domínio)"
+    note "tailscale: not installed (optional, for publishing without a domain)"
   fi
 
-  note "RAM: $(mem_available_mb) MB livres de $(mem_total_mb) MB"
-  note "disco livre: $(disk_free_gb) GB"
-  [ "$(disk_free_gb)" -ge 10 ]; check "espaço em disco (>= 10 GB)" $?
+  note "RAM: $(mem_available_mb) MB free of $(mem_total_mb) MB"
+  note "free disk: $(disk_free_gb) GB"
+  [ "$(disk_free_gb)" -ge 10 ]; check "disk space (>= 10 GB)" $?
 
-  # Backup: local e (se configurado) no Drive. Janela de 48h: com backup diário,
-  # dois dias sem sucesso significa que algo quebrou (e ninguém percebeu).
+  # Backup: local and (if configured) on Drive. 48h window: with daily backups,
+  # two days without success means something broke (and nobody noticed).
   local bh
   if bh=$(backup_idade_horas "$BACKUP_OK_LOCAL"); then
     if restic_ok; then
-      if [ "$bh" -le 48 ]; then check "snapshot restic (há ${bh}h)" 0
-      else check "snapshot restic parado (há ${bh}h)" 1; fi
-    elif [ "$bh" -le 48 ]; then check "backup local (há ${bh}h)" 0
-    else check "backup local parado (há ${bh}h)" 1; fi
+      if [ "$bh" -le 48 ]; then check "restic snapshot (${bh}h ago)" 0
+      else check "restic snapshot stale (${bh}h ago)" 1; fi
+    elif [ "$bh" -le 48 ]; then check "local backup (${bh}h ago)" 0
+    else check "local backup stale (${bh}h ago)" 1; fi
   else
-    check "backup nunca rodou" 1
+    check "backup never ran" 1
   fi
   if restic_ok; then
-    note "backup: restic em ${RESTIC_REPOSITORY#rclone:} (envio implícito)"
+    note "backup: restic at ${RESTIC_REPOSITORY#rclone:} (implicit upload)"
   elif [ -n "${RCLONE_REMOTE:-}" ]; then
     if bh=$(backup_idade_horas "$BACKUP_OK_REMOTO"); then
-      if [ "$bh" -le 48 ]; then check "backup no Drive (há ${bh}h)" 0
-      else check "backup no Drive parado (há ${bh}h)" 1; fi
+      if [ "$bh" -le 48 ]; then check "backup on Drive (${bh}h ago)" 0
+      else check "backup on Drive stale (${bh}h ago)" 1; fi
     else
-      check "backup nunca chegou ao Drive" 1
+      check "backup never reached Drive" 1
     fi
   else
-    note "backup: só local (RCLONE_REMOTE vazio)"
+    note "backup: local only (RCLONE_REMOTE empty)"
   fi
 
-  # bancos nativos (compartilhados entre os projetos)
+  # native databases (shared across projects)
   if command -v psql >/dev/null 2>&1; then
-    pg_running; check "postgres nativo (:$PG_PORT)" $?
+    pg_running; check "native postgres (:$PG_PORT)" $?
   else
-    note "postgres: não instalado"
+    note "postgres: not installed"
   fi
   if command -v redis-server >/dev/null 2>&1; then
-    redis_running; check "redis nativo (:$REDIS_PORT)" $?
+    redis_running; check "native redis (:$REDIS_PORT)" $?
   else
-    note "redis: não instalado"
+    note "redis: not installed"
   fi
 
   if command -v termux-battery-status >/dev/null 2>&1; then
     local bat pct temp st
-    # sem timeout isto trava quando o chamador não é o app Termux (ex.: adb
-    # run-as), porque a API espera resposta do Termux:API
+    # without a timeout this hangs when the caller is not the Termux app (e.g. adb
+    # run-as), because the API waits for a Termux:API response
     bat=$(timeout 5 termux-battery-status 2>/dev/null || true)
     if [ -n "$bat" ]; then
       pct=$(printf '%s' "$bat"  | grep -oE '"percentage": *[0-9]+'  | grep -oE '[0-9]+')
       temp=$(printf '%s' "$bat" | grep -oE '"temperature": *[0-9.]+' | grep -oE '[0-9.]+')
       st=$(printf '%s' "$bat"   | grep -oE '"status": *"[^"]+"'      | cut -d'"' -f4)
-      note "bateria: ${pct:-?}% · ${temp:-?}°C · ${st:-?}"
+      note "battery: ${pct:-?}% · ${temp:-?}°C · ${st:-?}"
       if awk -v t="${temp:-0}" 'BEGIN { exit !(t > 42) }'; then
-        warn "bateria acima de 42°C — apoie o aparelho num dissipador e veja docs/HARDWARE.md"
+        warn "battery above 42°C — place the phone on a cooler and see docs/HARDWARE.md"
       fi
     fi
   fi
 
   for app in $(list_apps); do
     if [ "$(get_meta "$app" TIPO)" = "static" ]; then
-      [ -d "$APPS_DIR/$app/site" ]; check "$app: pasta site/" $?
+      [ -d "$APPS_DIR/$app/site" ]; check "$app: site/ folder" $?
       continue
     fi
     rf=$(rootfs_of "$app")
     [ -d "$rf/etc" ]; check "$app: rootfs" $?
-    pid_alive "$STATE_DIR/$app.pid"; check "$app: processo ($(get_meta "$app" TIPO))" $?
+    pid_alive "$STATE_DIR/$app.pid"; check "$app: process ($(get_meta "$app" TIPO))" $?
 
     port=$(get_meta "$app" PORT || true)
     if [ -n "$port" ]; then
-      port_open "$port"; check "$app: porta $port escutando" $?
+      port_open "$port"; check "$app: port $port listening" $?
     fi
 
     pg=$(get_meta "$app" PG_PORT || true)
     if [ -n "$pg" ]; then
       local pgdb; pgdb=$(get_meta "$app" PG_DB || true)
       if [ -n "$pgdb" ] && pg_running; then
-        pg_db_exists "$pgdb"; check "$app: banco $pgdb" $?
+        pg_db_exists "$pgdb"; check "$app: database $pgdb" $?
       else
         check "$app: postgres $pg" 1
       fi
@@ -1034,105 +1034,105 @@ cmd_doctor() {
 
   hr
   if [ "$fail" -eq 0 ]; then
-    ok "tudo certo"
+    ok "all good"
   else
-    warn "$fail problema(s). Correções comuns:"
-    echo "  • proot-distro antigo:  pkg upgrade proot-distro"
-    echo "  • sem wake-lock:        termux-wake-lock"
-    echo "  • sem boot:             bash install.sh  (regrava o script)"
-    echo "  • caddy down:           vpsctl edge restart && vpsctl edge logs"
-    echo "  • app down:             vpsctl logs <app> ; vpsctl restart <app>"
-    echo "  • porta fechada:        vpsctl ssh <app> && supervisorctl status"
+    warn "$fail issue(s). Common fixes:"
+    echo "  • outdated proot-distro: pkg upgrade proot-distro"
+    echo "  • no wake-lock:          termux-wake-lock"
+    echo "  • no boot:               bash install.sh  (rewrites the script)"
+    echo "  • caddy down:            vpsctl edge restart && vpsctl edge logs"
+    echo "  • app down:              vpsctl logs <app> ; vpsctl restart <app>"
+    echo "  • port closed:           vpsctl ssh <app> && supervisorctl status"
   fi
   set -e
 }
 
 # ---------------------------------------------------------------- help
-# ---------------------------------------------------------------- tela (painel OLED)
+# ---------------------------------------------------------------- tela (OLED panel)
 cmd_tela() {
   local sub="${1:-abrir}"
   case "$sub" in
     parar|stop)
       rm -f "$STATE_DIR/tela.ativo"
       tela_stop
-      ok "painel parado"
+      ok "panel stopped"
       ;;
     status)
       hr
       if pid_alive "$STATE_DIR/tela.pid"; then
-        printf 'coletor:  %s\n' "up (pid $(cat "$STATE_DIR/tela.pid" 2>/dev/null))"
+        printf 'collector: %s\n' "up (pid $(cat "$STATE_DIR/tela.pid" 2>/dev/null))"
       else
-        printf 'coletor:  %s\n' "parado"
+        printf 'collector: %s\n' "stopped"
       fi
       printf 'url:      %s\n' "$(tela_url)"
       if [ -s "$TELA_DIR/stats.json" ]; then
-        printf 'stats:    %s bytes · atualizado às %s\n' \
+        printf 'stats:    %s bytes · updated at %s\n' \
           "$(wc -c < "$TELA_DIR/stats.json" | tr -d ' ')" \
           "$(date -r "$TELA_DIR/stats.json" '+%H:%M:%S' 2>/dev/null || echo '-')"
       else
-        printf 'stats:    ainda sem leitura\n'
+        printf 'stats:    no reading yet\n'
       fi
       hr
       ;;
     abrir|start|on)
-      tela_start || die "não consegui iniciar o coletor do painel"
+      tela_start || die "could not start the panel collector"
       touch "$STATE_DIR/tela.ativo"
-      # garante as rotas /__vps/tela e /__vps/stats.json no Caddyfile (reload é barato)
+      # ensures the /__vps/tela and /__vps/stats.json routes in Caddyfile (reload is cheap)
       reload_caddy
       local url; url=$(tela_url)
-      ok "painel no ar em $url"
-      note "abra no navegador do Fold e toque em Acender (tela cheia + tela sempre ligada)"
-      # espera a primeira leitura para a página não abrir vazia
+      ok "panel up at $url"
+      note "open in the Fold browser and tap the button (fullscreen + always-on screen)"
+      # wait for the first reading so the page does not open empty
       for _ in $(seq 1 15); do [ -s "$TELA_DIR/stats.json" ] && break; sleep 0.3; done
       if [ "${2:-}" != "--nao-abrir" ] && command -v termux-open-url >/dev/null 2>&1; then
         termux-open-url "$url" >/dev/null 2>&1 || true
       fi
       ;;
-    *) die "uso: vpsctl tela [abrir|parar|status]" ;;
+    *) die "usage: vpsctl tela [abrir|parar|status]" ;;
   esac
 }
 
 cmd_help() {
   cat <<EOF
-${C_BLD}vpsctl${C_RESET} — VPS pessoal no Galaxy Z Fold 6
+${C_BLD}vpsctl${C_RESET} — personal VPS on the Galaxy Z Fold 6
 
-${C_BLD}Projetos${C_RESET}
-  new <nome> --tipo node|python|static [--distro debian|ubuntu|ref]
+${C_BLD}Projects${C_RESET}
+  new <name> --tipo node|python|static [--distro debian|ubuntu|ref]
              [--sem-db] [--sem-redis] [--repo URL]
-  new <nome> --imagem <ref> [--porta 80]     roda uma imagem Docker/OCI
-  deploy <nome>           build + restart
-  up|down|restart <nome|all>
-  logs <nome> [-f]
-  env <nome>              edita app.env do projeto
-  ssh <nome>              shell dentro do container
-  cp <nome> <arquivo> <destino>   copia arquivo para dentro do container
-  ls                      lista projetos e status
-  destroy <nome> [--yes]
+  new <name> --imagem <ref> [--porta 80]     runs a Docker/OCI image
+  deploy <name>           build + restart
+  up|down|restart <name|all>
+  logs <name> [-f]
+  env <name>              edit the project app.env
+  ssh <name>              shell inside the container
+  cp <name> <file> <destination>   copy file into the container
+  ls                      list projects and status
+  destroy <name> [--yes]
 
-${C_BLD}Borda (Caddy + Cloudflare)${C_RESET}
+${C_BLD}Edge (Caddy + Cloudflare)${C_RESET}
   edge                    status
   edge setup [--local]
   edge up|down|restart|logs
-  expose <nome> <dominio>
+  expose <name> <domain>
 
-${C_BLD}Público sem domínio (Tailscale Funnel)${C_RESET}
-  edge tailscale          sobe o tailscale e mostra o link de login
-  publico                 mostra as URLs públicas
-  publico <nome> [/rota]  publica o projeto em https://<host>.ts.net/<rota>
-  privado <nome>          tira o projeto do ar público
-  rapido [<nome>|off]     túnel temporário do Cloudflare (sem conta, URL aleatória)
+${C_BLD}Public without domain (Tailscale Funnel)${C_RESET}
+  edge tailscale          start tailscale and show the login link
+  publico                 show public URLs
+  publico <name> [/route] publish the project at https://<host>.ts.net/<route>
+  privado <name>          take the project off the public internet
+  rapido [<name>|off]     temporary Cloudflare tunnel (no account, random URL)
 
-${C_BLD}Operação${C_RESET}
-  doctor                  diagnóstico completo
-  backup [agora|status|drive]  backup de bancos, arquivos e segredos (diário)
-  tela [abrir|parar|status]  painel OLED local: bateria, CPU, RAM, serviços, backup
-  init                    prepara estrutura
+${C_BLD}Operations${C_RESET}
+  doctor                  full diagnostics
+  backup [agora|status|drive]  backup of databases, files and secrets (daily)
+  tela [abrir|parar|status]  local OLED panel: battery, CPU, RAM, services, backup
+  init                    prepare layout
 
-${C_BLD}Exemplos${C_RESET}
-  vpsctl new sma --tipo python --repo https://github.com/voce/sma.git
+${C_BLD}Examples${C_RESET}
+  vpsctl new sma --tipo python --repo https://github.com/you/sma.git
   vpsctl new n8n --imagem n8nio/n8n:latest --porta 5678
-  vpsctl publico sma /sma            # sem domínio, URL pública fixa
-  vpsctl expose sma sma.seudominio.com   # com domínio próprio
+  vpsctl publico sma /sma            # no domain, fixed public URL
+  vpsctl expose sma sma.example.com   # with your own domain
   vpsctl logs sma -f
 EOF
 }
@@ -1160,5 +1160,5 @@ case "${1:-help}" in
   destroy) shift; cmd_destroy "$@" ;;
   doctor)  cmd_doctor ;;
   help|-h|--help) cmd_help ;;
-  *) warn "comando desconhecido: $1"; echo; cmd_help; exit 1 ;;
+  *) warn "unknown command: $1"; echo; cmd_help; exit 1 ;;
 esac

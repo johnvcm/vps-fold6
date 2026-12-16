@@ -1,38 +1,38 @@
-name: Ideia ou melhoria
-description: Sugerir um comando, receita, documentação ou melhoria no kit
+name: Idea or improvement
+description: Suggest a command, recipe, documentation, or kit improvement
 title: "feat: "
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problema
     attributes:
-      label: Qual problema isso resolve?
-      description: Descreva a situação real (o que você tentou e onde travou).
+      label: What problem does this solve?
+      description: Describe the real situation (what you tried and where you got stuck).
     validations:
       required: true
   - type: textarea
     id: ideia
     attributes:
-      label: Como você imagina a solução
-      description: Comando, comportamento, exemplo de uso ou doc.
+      label: How you picture the solution
+      description: Command, behavior, usage example, or docs.
     validations:
       required: true
   - type: textarea
     id: alternativas
     attributes:
-      label: Alternativas consideradas
+      label: Alternatives considered
     validations:
       required: false
   - type: dropdown
     id: area
     attributes:
-      label: Área
+      label: Area
       options:
         - vpsctl / scripts
-        - documentação / exemplos
-        - painel OLED (tela)
+        - docs / examples
+        - OLED dashboard (tela)
         - backup
-        - borda (Caddy / túnel / Tailscale)
-        - outro
+        - edge (Caddy / tunnel / Tailscale)
+        - other
     validations:
       required: true

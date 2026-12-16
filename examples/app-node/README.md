@@ -1,28 +1,28 @@
-# Exemplo: API + SPA numa porta só
+# Example: API + SPA on a single port
 
-Esqueleto mínimo (sem dependências) do formato que funciona bem atrás de túnel:
-um processo Node serve o build do front e a API na **mesma origem**.
+Minimal skeleton (no dependencies) of the pattern that works well behind a tunnel:
+one Node process serves the frontend build and the API on the **same origin**.
 
-## Subir no Fold
+## Bring it up on the Fold
 
 ```bash
-vpsctl new meuapp --tipo node
+vpsctl new myapp --tipo node
 ```
 
-Depois copie estes arquivos para dentro do container:
+Then copy these files into the container:
 
 ```bash
-# do seu Mac, para o celular
+# from your Mac, to the phone
 scp -P 8022 server.js package.json start.sh \
-  u0_aXXX@<celular>:/data/data/com.termux/files/home/staging/
+  u0_aXXX@<phone>:/data/data/com.termux/files/home/staging/
 
-# no celular, para o container
-RF=$PREFIX/var/lib/proot-distro/containers/vps-meuapp/rootfs
+# on the phone, into the container
+RF=$PREFIX/var/lib/proot-distro/containers/vps-myapp/rootfs
 cp ~/staging/server.js ~/staging/package.json "$RF/srv/app/"
 cp ~/staging/start.sh "$RF/srv/app/" && chmod +x "$RF/srv/app/start.sh"
 ```
 
-`/srv/app.env` (o `vpsctl new` já cria; ajuste o `START_CMD`):
+`/srv/app.env` (`vpsctl new` already creates it; adjust `START_CMD`):
 
 ```
 PORT="9001"
@@ -30,26 +30,26 @@ DIST_DIR="/srv/www"
 START_CMD="node /srv/app/server.js"
 ```
 
-Build do front (feito no Mac, não no celular):
+Frontend build (done on the Mac, not on the phone):
 
 ```bash
-pnpm build                     # gera dist/
-rsync -av dist/ u0_aXXX@<celular>:~/staging/dist/
-# no celular: cp -R ~/staging/dist/. "$RF/srv/www/"
+pnpm build                     # generates dist/
+rsync -av dist/ u0_aXXX@<phone>:~/staging/dist/
+# on the phone: cp -R ~/staging/dist/. "$RF/srv/www/"
 ```
 
-Publique e verifique:
+Publish and verify:
 
 ```bash
-vpsctl restart meuapp
-vpsctl expose meuapp app.seudominio.com
-curl -s https://app.seudominio.com/api/health    # {"ok":true}
+vpsctl restart myapp
+vpsctl expose myapp app.example.com
+curl -s https://app.example.com/api/health    # {"ok":true}
 ```
 
-## O que trocar
+## What to change
 
-- `server.js`: procure `SUA API AQUI`. O banco do projeto já chega pronto em
-  `/etc/vps/banco.env` (`DATABASE_URL`), carregado pelo `start.sh`.
-- `start.sh`: deixe como está — é o arquivo que faz os segredos chegarem ao
-  processo.
-- Segredos nunca no `app.env`: use `/srv/secrets.env` (ver `docs/AGENTES.md`).
+- `server.js`: look for `YOUR API HERE`. The project database already arrives
+  ready at `/etc/vps/banco.env` (`DATABASE_URL`), loaded by `start.sh`.
+- `start.sh`: leave it as is — it's the file that makes the secrets reach the
+  process.
+- Secrets never in `app.env`: use `/srv/secrets.env` (see `docs/AGENTES.md`).

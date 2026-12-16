@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# O Supervisor executa este arquivo. Carrega a configuração e os segredos.
+# Supervisor runs this file. Loads the configuration and secrets.
 set -euo pipefail
 cd /srv/app
 set -a

@@ -1,11 +1,11 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # ============================================================================
-# vps-lib.sh — funções comuns do VPS no Galaxy Z Fold 6
-# Carregado por: vpsctl, vps-runner.sh
-# Não executar diretamente.
+# vps-lib.sh — common functions for the VPS on the Galaxy Z Fold 6
+# Loaded by: vpsctl, vps-runner.sh
+# Do not run directly.
 #
-# Alvo: Termux + proot-distro >= 5 (containers OCI/Docker, layout
-#       $PREFIX/var/lib/proot-distro/containers/<nome>/rootfs).
+# Target: Termux + proot-distro >= 5 (OCI/Docker containers, layout
+#       $PREFIX/var/lib/proot-distro/containers/<name>/rootfs).
 # ============================================================================
 
 VPS_HOME="${VPS_HOME:-$HOME/vps}"
@@ -31,7 +31,7 @@ note() { printf '%s•%s %s\n' "$C_DIM" "$C_RESET" "$*"; }
 die()  { printf '%s✖%s %s\n' "$C_RED" "$C_RESET" "$*" >&2; exit 1; }
 hr()   { printf '%s────────────────────────────────────────────────────────%s\n' "$C_DIM" "$C_RESET"; }
 
-# ---------------------------------------------------------------- configuração
+# ---------------------------------------------------------------- configuration
 load_global() {
   if [ -f "$ETC_DIR/global.env" ]; then
     set -a
@@ -49,22 +49,22 @@ load_global() {
   : "${TZ_APP:=America/Sao_Paulo}"
   : "${PG_PORT:=5432}"
   : "${REDIS_PORT:=6379}"
-  # acesso direto (port forward): HTTPS em 8443, porque o Android não abre <1024
+  # direct access (port forward): HTTPS on 8443, because Android does not open <1024
   : "${EDGE_HTTPS_PORT:=8443}"
-  # backup diário
-  : "${BACKUP_HORA:=3}"          # hora local (0-23) em que o backup deve rodar
-  : "${BACKUP_DIAS:=14}"         # retenção do modo .tgz (sem restic)
-  # restic: snapshots deduplicados. Ex.: rclone:gdrive:backups/fold6
+  # daily backup
+  : "${BACKUP_HORA:=3}"          # local hour (0-23) when the backup should run
+  : "${BACKUP_DIAS:=14}"         # .tgz mode retention (without restic)
+  # restic: deduplicated snapshots. E.g.: rclone:gdrive:backups/fold6
   : "${RESTIC_REPOSITORY:=}"
   : "${RESTIC_KEEP_DAILY:=7}"
   : "${RESTIC_KEEP_WEEKLY:=4}"
   : "${RESTIC_KEEP_MONTHLY:=6}"
-  # Hosts extras do túnel, no formato "host=porta host2=porta2". Servem para
-  # expor um mesmo app num segundo nome (ex.: auth.dominio -> porta do app)
-  # sem passar pelo Caddy por caminho.
+  # Extra tunnel hosts, in the "host=port host2=port2" format. Used to
+  # expose the same app under a second name (e.g.: auth.domain -> app port)
+  # without going through Caddy by path.
   : "${EXTRA_HOSTS:=}"
-  # Onde deixar a cópia de recuperação (senha do repositório + instruções).
-  # Fica FORA do repositório restic, num diretório próprio.
+  # Where to store the recovery copy (repository password + instructions).
+  # Stays OUTSIDE the restic repository, in its own directory.
   : "${BACKUP_RECOVERY_REMOTE:=}"
   : "${EDGE_TLS_HOST:=}"
   : "${EDGE_TLS_CERT:=}"
@@ -77,15 +77,15 @@ load_global() {
          BACKUP_RECOVERY_REMOTE EXTRA_HOSTS
 }
 
-# ------------------------------------------------------------------ bancos nativos
-# Postgres e Redis rodam no Termux, FORA do container. Motivo concreto: dentro
-# do proot o initdb aborta com "data directory has wrong ownership", porque o
-# proot emula root (uid 0) enquanto o processo roda como postgres (uid 101) —
-# as duas visões de dono nunca batem. Nativo não tem esse problema, e ainda
-# economiza (~80 MB de RAM por app) num aparelho onde RAM é o recurso escasso.
+# ------------------------------------------------------------------ native databases
+# Postgres and Redis run in Termux, OUTSIDE the container. Concrete reason: inside
+# proot initdb aborts with "data directory has wrong ownership", because proot
+# emulates root (uid 0) while the process runs as postgres (uid 101) —
+# the two owner views never match. Native does not have this problem, and also
+# saves (~80 MB of RAM per app) on a device where RAM is the scarce resource.
 #
-# Isolamento continua por projeto: um banco e um usuário Postgres por app, e um
-# índice de Redis por app.
+# Isolation remains per project: one Postgres database and user per app, and one
+# Redis index per app.
 PG_DATA="${PG_DATA:-$PD_PREFIX/var/lib/postgresql}"
 REDIS_DATA="${REDIS_DATA:-$PD_PREFIX/var/lib/redis}"
 
@@ -96,20 +96,20 @@ redis_running() {
   [ "$(redis-cli -h 127.0.0.1 -p "$REDIS_PORT" ping 2>/dev/null)" = "PONG" ]
 }
 
-# um cluster só é válido quando tem global/pg_control; PG_VERSION sozinho pode
-# ser resto de um initdb interrompido (foi o que aconteceu no aparelho).
+# a cluster is only valid when it has global/pg_control; PG_VERSION alone may
+# be leftover from an interrupted initdb (that is what happened on the device).
 pg_cluster_ok() { [ -f "$PG_DATA/PG_VERSION" ] && [ -f "$PG_DATA/global/pg_control" ]; }
 
 pg_configure() {
   local conf="$PG_DATA/postgresql.conf"
   local sock="$PD_PREFIX/tmp"
   [ -f "$conf" ] || return 0
-  # No Android não existe /tmp gravável: o socket tem que ir para $PREFIX/tmp,
-  # senão o postgres morre com `could not create lock file "/tmp/.s.PGSQL.5432.lock"`.
+  # On Android there is no writable /tmp: the socket must go to $PREFIX/tmp,
+  # otherwise postgres dies with `could not create lock file "/tmp/.s.PGSQL.5432.lock"`.
   mkdir -p "$sock" 2>/dev/null || true
   if grep -q 'kit vps-fold6' "$conf"; then
-    # já configurado antes: só garante que os valores estão certos (idempotente,
-    # inclusive para clusters criados por versões antigas do kit)
+    # already configured before: just ensure the values are right (idempotent,
+    # including clusters created by older versions of the kit)
     sed -i "s|^listen_addresses *=.*|listen_addresses = '127.0.0.1'|" "$conf"
     sed -i "s|^port *=.*|port = $PG_PORT|" "$conf"
     sed -i "s|^unix_socket_directories *=.*|unix_socket_directories = '$sock'|" "$conf"
@@ -126,18 +126,18 @@ pg_configure() {
   } >> "$conf"
 }
 
-# cria o cluster se (e só se) não existir um válido
+# creates the cluster if (and only if) a valid one does not exist
 pg_init_cluster() {
   pg_cluster_ok && { pg_configure; return 0; }
-  command -v initdb >/dev/null 2>&1 || { warn "postgres não instalado (rode: bash install.sh)"; return 1; }
-  info "criando cluster postgres (initdb)"
+  command -v initdb >/dev/null 2>&1 || { warn "postgres not installed (run: bash install.sh)"; return 1; }
+  info "creating postgres cluster (initdb)"
   mkdir -p "$LOG_DIR" "$PG_DATA"
   rm -rf "$PG_DATA"; mkdir -p "$PG_DATA"
   if timeout 900 initdb -D "$PG_DATA" -A trust -U postgres --encoding=UTF8 --locale=C \
        </dev/null >> "$LOG_DIR/initdb.log" 2>&1; then
-    ok "cluster postgres criado"
+    ok "postgres cluster created"
   else
-    warn "initdb falhou/travou — veja $LOG_DIR/initdb.log"
+    warn "initdb failed/hung — see $LOG_DIR/initdb.log"
     return 1
   fi
   pg_configure
@@ -146,15 +146,15 @@ pg_init_cluster() {
 pg_ensure() {
   pg_running && return 0
   pg_init_cluster || return 1
-  info "subindo postgres :$PG_PORT"
+  info "starting postgres :$PG_PORT"
   pg_ctl -D "$PG_DATA" -l "$LOG_DIR/postgresql.log" -w -t 60 start >/dev/null 2>&1 || true
   pg_running
 }
 
 redis_ensure() {
   redis_running && return 0
-  command -v redis-server >/dev/null 2>&1 || { warn "redis não instalado (rode: bash install.sh)"; return 1; }
-  info "subindo redis :$REDIS_PORT"
+  command -v redis-server >/dev/null 2>&1 || { warn "redis not installed (run: bash install.sh)"; return 1; }
+  info "starting redis :$REDIS_PORT"
   mkdir -p "$REDIS_DATA"
   redis-server --daemonize yes --port "$REDIS_PORT" --bind 127.0.0.1 \
     --dir "$REDIS_DATA" --save '' --appendonly no >/dev/null 2>&1 || true
@@ -162,7 +162,7 @@ redis_ensure() {
   redis_running
 }
 
-# consultas administrativas (auth 'trust' em loopback no cluster do Termux)
+# administrative queries ('trust' auth on loopback in the Termux cluster)
 psql_admin() { psql -h 127.0.0.1 -p "$PG_PORT" -U postgres -tAc "$1" 2>/dev/null; }
 pg_db_exists()   { [ "$(psql_admin "SELECT 1 FROM pg_database WHERE datname='$1'")" = "1" ]; }
 pg_role_exists() { [ "$(psql_admin "SELECT 1 FROM pg_roles WHERE rolname='$1'")" = "1" ]; }
@@ -176,7 +176,7 @@ redis_next_db() {
   echo 0
 }
 
-# cria usuário + banco do projeto e imprime a DATABASE_URL
+# creates the project user + database and prints DATABASE_URL
 db_create_project() {
   local nome=$1 user db pass idx
   user="$nome"; db="${nome}db"
@@ -193,7 +193,7 @@ db_create_project() {
   printf 'postgresql://%s:%s@127.0.0.1:%s/%s' "$user" "$pass" "$PG_PORT" "$db"
 }
 
-# grava /etc/vps/banco.env dentro do rootfs do projeto
+# writes /etc/vps/banco.env inside the project rootfs
 write_banco_env() {
   local nome=$1 rf=$2 db user pass idx
   db=$(get_meta "$nome" PG_DB || true)
@@ -228,10 +228,10 @@ ensure_dirs() {
   mkdir -p "$APPS_DIR" "$LOG_DIR" "$STATE_DIR" "$EDGE_DIR/bin" "$ETC_DIR" "$BACKUP_DIR"
 }
 
-# proot-distro 5 tem "ps" e "copy"; a 4.x (bash) não tem.
+# proot-distro 5 has "ps" and "copy"; 4.x (bash) does not.
 pd_v5() { proot-distro ps -q >/dev/null 2>&1; }
 
-# --------------------------------------------------------------------- metadados
+# --------------------------------------------------------------------- metadata
 list_apps() { ls -1 "$APPS_DIR" 2>/dev/null | grep -v '^\.' || true; }
 
 get_meta() {
@@ -245,7 +245,7 @@ set_meta() {
   mkdir -p "$APPS_DIR/$1"
   touch "$f"
   tmp="$f.tmp"
-  # sem sed: evita diferença GNU/BSD e problemas com caracteres especiais
+  # no sed: avoids GNU/BSD differences and issues with special characters
   awk -v k="$k" -v v="$v" '
     BEGIN { done = 0 }
     $0 ~ "^" k "=" { print k "=" v; done = 1; next }
@@ -254,8 +254,8 @@ set_meta() {
   ' "$f" > "$tmp" && mv "$tmp" "$f"
 }
 
-# Lê uma chave de app.env. Para projetos com rootfs, o arquivo vive dentro do
-# container (/srv/app.env); estáticos e imagens guardam do lado do Termux.
+# Reads a key from app.env. For projects with a rootfs, the file lives inside
+# the container (/srv/app.env); static sites and images keep it on the Termux side.
 get_app_env() {
   local f
   if [ -f "$(rootfs_of "$1")/srv/app.env" ] && [ "$(get_meta "$1" TIPO)" != "imagem" ]; then
@@ -267,7 +267,7 @@ get_app_env() {
   fi
   local v
   v=$(grep -E "^$2=" "$f" 2>/dev/null | head -n1 | cut -d= -f2-)
-  # os valores são gravados entre aspas (ver env_line); tira-as ao ler
+  # values are written in quotes (see env_line); strip them on read
   case "$v" in
     \"*\") v=${v#\"}; v=${v%\"} ;;
     \'*\') v=${v#\'}; v=${v%\'} ;;
@@ -276,10 +276,10 @@ get_app_env() {
   return 0
 }
 
-# Escreve KEY="valor" em app.env. As aspas são obrigatórias: o start.sh faz
-# `source` do arquivo, e sem elas `START_CMD=python3 /srv/app/app.py` não é
-# atribuição nenhuma — o bash atribui START_CMD=python3 e TENTA EXECUTAR
-# /srv/app/app.py (foi o que quebrou o primeiro projeto no aparelho).
+# Writes KEY="value" to app.env. Quotes are mandatory: start.sh does
+# `source` on the file, and without them `START_CMD=python3 /srv/app/app.py` is
+# not an assignment at all — bash assigns START_CMD=python3 and TRIES TO RUN
+# /srv/app/app.py (that is what broke the first project on the device).
 env_line() {
   local k=$1 v=${2-}
   v=${v//\\/\\\\}
@@ -287,7 +287,7 @@ env_line() {
   printf '%s="%s"\n' "$k" "$v"
 }
 
-# app.env do projeto (caminho editável pelo usuário)
+# project app.env (user-editable path)
 app_env_path() {
   if [ "$(get_meta "$1" TIPO)" = "static" ] || [ "$(get_meta "$1" TIPO)" = "imagem" ]; then
     echo "$APPS_DIR/$1/app.env"
@@ -303,7 +303,7 @@ rootfs_of() {
   local a; a=$(container_of "$1")
   if [ -d "$ROOTFS_BASE/$a/rootfs" ]; then
     echo "$ROOTFS_BASE/$a/rootfs"
-  elif [ -d "$ROOTFS_LEGACY/$a" ]; then      # layout antigo (proot-distro 4)
+  elif [ -d "$ROOTFS_LEGACY/$a" ]; then      # old layout (proot-distro 4)
     echo "$ROOTFS_LEGACY/$a"
   else
     echo "$ROOTFS_BASE/$a/rootfs"
@@ -312,15 +312,14 @@ rootfs_of() {
 rootfs_ok() { [ -d "$(rootfs_of "$1")/etc" ]; }
 
 # ------------------------------------------------------------------ tailscale
-# Sem domínio próprio, a saída é o Tailscale Funnel: URL pública fixa
-# (https://<host>.<tailnet>.ts.net) com TLS válido e sem comprar nada.
+# Without a domain of your own, the way out is Tailscale Funnel: a fixed public
+# URL (https://<host>.<tailnet>.ts.net) with valid TLS and nothing to buy.
 #
-# Dois detalhes de Android que obrigam o jeito de subir:
-#  1. o binário é Go e lê /etc/resolv.conf, que NÃO existe aqui (o Termux usa
-#     $PREFIX/etc/resolv.conf) → `proot -b` monta o arquivo;
-#  2. sem CA no caminho que o Go espera → SSL_CERT_FILE aponta para o cert.pem
-#     do Termux.
-# `--tun=userspace-networking` porque sem root não há /dev/net/tun.
+# Two Android details that force how it starts:
+#  1. the binary is Go and reads /etc/resolv.conf, which does NOT exist here
+#     (Termux uses $PREFIX/etc/resolv.conf) → `proot -b` mounts the file;
+#  2. no CA in the path Go expects → SSL_CERT_FILE points to the Termux cert.pem.
+# `--tun=userspace-networking` because there is no /dev/net/tun without root.
 TS_DIR="${TS_DIR:-$HOME/.ts}"
 TS_BIN="${TS_BIN:-$EDGE_DIR/bin/tailscale}"
 TSD_BIN="${TSD_BIN:-$EDGE_DIR/bin/tailscaled}"
@@ -328,8 +327,8 @@ TS_SOCK="$TS_DIR/tailscaled.sock"
 
 ts_ok()      { [ -x "$TS_BIN" ] && [ -x "$TSD_BIN" ]; }
 ts()         { "$TS_BIN" --socket="$TS_SOCK" "$@"; }
-# O daemon roda dentro de proot, então o nome do processo/argv muda. Procura
-# pelo argumento estável ("tailscaled --tun") e, como reforço, pelo pidfile.
+# The daemon runs inside proot, so the process/argv name changes. Looks for
+# the stable argument ("tailscaled --tun") and, as a fallback, the pidfile.
 ts_running() {
   pgrep -f "tailscaled --tun" >/dev/null 2>&1 && return 0
   local p=""
@@ -347,9 +346,9 @@ ts_host() {
 ts_ensure() {
   mkdir -p "$TS_DIR" 2>/dev/null || true
   chmod 700 "$TS_DIR" 2>/dev/null || true
-  ts_ok || { warn "tailscale não instalado — rode: bash install.sh"; return 1; }
+  ts_ok || { warn "tailscale not installed — run: bash install.sh"; return 1; }
   ts_running && return 0
-  info "subindo tailscaled (modo userspace, sem root)"
+  info "starting tailscaled (userspace mode, no root)"
   mkdir -p "$TS_DIR" "$LOG_DIR"
   SSL_CERT_FILE="${PREFIX:-/data/data/com.termux/files/usr}/etc/tls/cert.pem" \
   nohup proot -b "${PREFIX:-/data/data/com.termux/files/usr}/etc/resolv.conf:/etc/resolv.conf" \
@@ -366,14 +365,14 @@ ts_ensure() {
   ts_running
 }
 
-# Reaplica TODAS as rotas de Funnel a partir do meta.env (campo PATH).
-# Cada rota vai direto para a porta do projeto, porque o Funnel REMOVE o prefixo
-# antes de encaminhar (/teste/x chega como /x). Mandar para o Caddy não
-# funcionaria: ele receberia "/x" sem saber de qual projeto se trata.
+# Reapplies ALL Funnel routes from meta.env (PATH field).
+# Each route goes straight to the project port, because Funnel REMOVES the prefix
+# before forwarding (/test/x arrives as /x). Sending it to Caddy would not
+# work: it would receive "/x" without knowing which project it belongs to.
 funnel_sync() {
-  ts_ready || { warn "tailscale não está logado — rode: vpsctl edge tailscale"; return 1; }
+  ts_ready || { warn "tailscale is not logged in — run: vpsctl edge tailscale"; return 1; }
   local name path port alvo out rc link="" falta=0
-  # limpa rotas antigas (o formato antigo de "off" pode não existir; ignora)
+  # clears old routes (the old "off" form may not exist; ignore it)
   timeout 20 "$TS_BIN" --socket="$TS_SOCK" funnel --bg 443 off >/dev/null 2>&1 || true
 
   for name in $(list_apps); do
@@ -383,14 +382,14 @@ funnel_sync() {
 
     port=$(get_meta "$name" PORT 2>/dev/null || true)
     if [ -z "$port" ]; then
-      warn "$name sem porta definida — não dá para publicar por caminho"
+      warn "$name has no port set — cannot publish by path"
       continue
     fi
-    # estático é servido por um caddy próprio na mesma porta (ver start_static)
+    # static sites are served by their own caddy on the same port (see start_static)
     alvo="http://127.0.0.1:$port"
 
-    # `timeout` porque o CLI entra em espera quando o Funnel não está habilitado
-    # na tailnet — sem isso, o comando fica pendurado para sempre.
+    # `timeout` because the CLI waits when Funnel is not enabled
+    # in the tailnet — without it, the command hangs forever.
     out=$(timeout 30 "$TS_BIN" --socket="$TS_SOCK" funnel --bg --set-path "$path" "$alvo" 2>&1)
     rc=$?
     case "$out" in
@@ -399,20 +398,20 @@ funnel_sync() {
         link=$(printf '%s' "$out" | grep -oE 'https://login\.tailscale\.com/[^ ]+' | head -1)
         break ;;
     esac
-    [ "$rc" = 0 ] || warn "falha ao publicar $name em $path: $(printf '%s' "$out" | head -1)"
+    [ "$rc" = 0 ] || warn "failed to publish $name at $path: $(printf '%s' "$out" | head -1)"
   done
 
   if [ "$falta" = 1 ]; then
-    warn "o Funnel não está habilitado nesta tailnet"
+    warn "Funnel is not enabled in this tailnet"
     echo
     if [ -n "$link" ]; then
-      echo "  habilite (uma vez, no navegador):"
+      echo "  enable it (once, in the browser):"
       echo "    $link"
     else
-      echo "  habilite em: https://login.tailscale.com/admin/acls (atributo \"funnel\")"
+      echo "  enable at: https://login.tailscale.com/admin/acls (\"funnel\" attribute)"
     fi
     echo
-    note "as rotas já estão salvas: quando habilitar, 'vpsctl publico' aplica tudo"
+    note "the routes are already saved: once enabled, 'vpsctl publico' applies everything"
     return 1
   fi
 }
@@ -429,12 +428,12 @@ funnel_urls() {
 }
 
 # ---------------------------------------------------------------- cloudflared
-# Todo uso do cloudflared passa por aqui. No Android ele NÃO funciona direto:
-#  1. sendo binário Go, lê /etc/resolv.conf — que não existe (o Termux usa
-#     $PREFIX/etc/resolv.conf) → proot -b resolve;
-#  2. sem a CA no caminho que o Go espera → SSL_CERT_FILE;
-#  3. ele lê TUNNEL_NAME/TUNNEL_TOKEN do ambiente e, achando que é um túnel
-#     NOMEADO, falha com "Error locating origin cert" → env -u.
+# Every cloudflared use goes through here. On Android it does NOT work directly:
+#  1. being a Go binary, it reads /etc/resolv.conf — which does not exist (Termux
+#     uses $PREFIX/etc/resolv.conf) → proot -b fixes it;
+#  2. no CA in the path Go expects → SSL_CERT_FILE;
+#  3. it reads TUNNEL_NAME/TUNNEL_TOKEN from the environment and, thinking it is a
+#     NAMED tunnel, fails with "Error locating origin cert" → env -u.
 CF_BIN="$EDGE_DIR/bin/cloudflared"
 
 cf() {
@@ -444,7 +443,7 @@ cf() {
     "$CF_BIN" "$@"
 }
 
-# idem, para rodar em background com log
+# same, to run in the background with a log
 cf_bg() {
   local log=$1; shift
   SSL_CERT_FILE="${PREFIX:-/data/data/com.termux/files/usr}/etc/tls/cert.pem" \
@@ -454,12 +453,12 @@ cf_bg() {
   echo $!
 }
 
-# Cloudflare Tunnel sem conta e sem domínio. Serve para webhook/demo: a URL é
-# aleatória e MUDA a cada restart (não é endereço fixo de VPS).
+# Cloudflare Tunnel without an account or domain. Good for webhooks/demos: the URL
+# is random and CHANGES on every restart (not a fixed VPS address).
 #
-# Dois ajustes obrigatórios no Android, iguais aos do tailscaled:
-#  - proot -b para o resolv.conf (o binário Go não acha /etc/resolv.conf);
-#  - SSL_CERT_FILE, senão dá "x509: certificate signed by unknown authority".
+# Two mandatory tweaks on Android, the same as for tailscaled:
+#  - proot -b for resolv.conf (the Go binary does not find /etc/resolv.conf);
+#  - SSL_CERT_FILE, otherwise "x509: certificate signed by unknown authority".
 QUICK_PID="$STATE_DIR/quicktunnel.pid"
 QUICK_LOG="$LOG_DIR/quicktunnel.log"
 
@@ -472,7 +471,7 @@ quick_running() { pid_alive "$QUICK_PID"; }
 
 quick_start() {
   local porta=$1 url="" i
-  [ -x "$EDGE_DIR/bin/cloudflared" ] || { warn "cloudflared não instalado (bash install.sh)"; return 1; }
+  [ -x "$EDGE_DIR/bin/cloudflared" ] || { warn "cloudflared not installed (bash install.sh)"; return 1; }
   quick_running && { quick_url; return 0; }
   : > "$QUICK_LOG"
   cf_bg "$QUICK_LOG" tunnel --url "http://127.0.0.1:$porta" --no-autoupdate > "$QUICK_PID"
@@ -482,13 +481,13 @@ quick_start() {
     [ -n "$url" ] && break
     pid_alive "$QUICK_PID" || break
   done
-  [ -n "$url" ] || { warn "o túnel não subiu — veja $QUICK_LOG"; return 1; }
+  [ -n "$url" ] || { warn "the tunnel did not come up — see $QUICK_LOG"; return 1; }
   echo "$url"
 }
 
 quick_stop() { stop_pidfile "$QUICK_PID"; rm -f "$QUICK_PID"; }
 
-# ------------------------------------------------------------------ portas
+# ------------------------------------------------------------------ ports
 alloc_port() {
   local p="${1:-$APP_PORT_BASE}" used
   used=$(grep -hE '^(PORT|PG_PORT|REDIS_PORT)=' "$APPS_DIR"/*/meta.env 2>/dev/null | cut -d= -f2 | tr -d '"' || true)
@@ -502,8 +501,8 @@ port_open() {
   return 1
 }
 
-# Porta que o proot expõe no host quando a imagem escuta em porta privilegiada
-# (proot --redirect-ports: 22→2022, 80→2080, 443→2443).
+# Port that proot exposes on the host when the image listens on a privileged
+# port (proot --redirect-ports: 22→2022, 80→2080, 443→2443).
 redirect_port() {
   case "$1" in
     22)  echo 2022 ;;
@@ -513,7 +512,7 @@ redirect_port() {
   esac
 }
 
-# ------------------------------------------------------------------ processos
+# ------------------------------------------------------------------ processes
 pid_alive() {
   local pf="$1" pid
   [ -s "$pf" ] || return 1
@@ -535,8 +534,8 @@ stop_pidfile() {
 }
 
 # ------------------------------------------------------------------ edge / caddy
-# Um único listener (:PORT) roteando por Host. Sem ambiguidade de porta em
-# site address, sem depender de header vindo do túnel.
+# A single listener (:PORT) routing by Host. No port ambiguity in the
+# site address, and no dependence on a header coming from the tunnel.
 gen_caddyfile() {
   local out="$EDGE_DIR/Caddyfile" name domain port tipo m cpath
   local acme_dir="$ETC_DIR/acme" tls_host tls_cert tls_key tls_line
@@ -548,8 +547,8 @@ gen_caddyfile() {
   if [ -n "$tls_host" ] && [ -f "$tls_cert" ] && [ -f "$tls_key" ]; then
     tls_line="tls $tls_cert $tls_key"
   else
-    # sem certificado ainda: usa o CA interno do Caddy (browser avisa, mas
-    # serve para provar o encaminhamento de porta antes do domínio existir)
+    # no certificate yet: uses the Caddy internal CA (the browser warns, but
+    # it proves port forwarding works before the domain exists)
     tls_line="tls internal"
   fi
 
@@ -563,26 +562,26 @@ gen_caddyfile() {
 			roll_size 10mb
 			roll_keep 3
 		}
-		# json: o painel (vpsctl tela) lê o log de acesso para contar uso por projeto
+		# json: the panel (vpsctl tela) reads the access log to count usage per project
 		format json
 	}
 }
 
-# Rotas comuns ao HTTP interno (:8080) e ao HTTPS direto (:8443).
-# O mesmo conjunto é usado nos dois porque o modo sem domínio (Funnel) aponta
-# direto para a porta do projeto, e o modo direto/LAN usa estes caminhos.
+# Routes common to internal HTTP (:8080) and direct HTTPS (:8443).
+# The same set is used in both because the no-domain mode (Funnel) points
+# straight to the project port, and direct/LAN mode uses these paths.
 (rotas) {
 	encode zstd gzip
 
-	# health check local (usado por: vpsctl doctor)
+	# local health check (used by: vpsctl doctor)
 	@health path /__vps/health
 	handle @health {
 		respond "ok" 200
 	}
 
-	# painel OLED local (vpsctl tela): página e stats.json gerados pelo coletor.
-	# Só existe no :8080/:8443 de localhost e da tailnet (o guard bloqueia a LAN)
-	# — não é rota de domínio.
+	# local OLED panel (vpsctl tela): page and stats.json generated by the collector.
+	# Only exists on :8080/:8443 from localhost and the tailnet (the guard blocks the LAN)
+	# — it is not a domain route.
 	@tela_redir path /__vps/tela
 	handle @tela_redir {
 		redir * /__vps/tela/ 308
@@ -608,7 +607,7 @@ gen_caddyfile() {
 		file_server
 	}
 
-	# desafio do Let's Encrypt (acme.sh --webroot)
+	# Let's Encrypt challenge (acme.sh --webroot)
 	handle /.well-known/acme-challenge/* {
 		root * $acme_dir
 		file_server
@@ -622,11 +621,11 @@ EOF
       cpath=$(get_meta "$name" PATH 2>/dev/null || true)
 
       if [ -n "$domain" ]; then
-        # nomes de matcher do Caddy permitem só [A-Za-z0-9_]
+        # Caddy matcher names allow only [A-Za-z0-9_]
         m="@$(printf '%s' "$name" | tr '-' '_')"
         cat <<EOF
 
-	# ---- $name ($tipo) por domínio: $domain ------------------------------
+	# ---- $name ($tipo) by domain: $domain ------------------------------
 	$m host $domain
 	handle $m {
 EOF
@@ -650,12 +649,12 @@ EOF
         echo "	}"
       fi
 
-      # rota por caminho: tailnet (http://<host-tailnet>:8080/app) e acesso
-      # direto (https://dominio:8443/app). Aqui o prefixo É removido pelo Caddy.
+      # route by path: tailnet (http://<host-tailnet>:8080/app) and direct
+      # access (https://domain:8443/app). Here the prefix IS stripped by Caddy.
       if [ -n "$cpath" ]; then
         cat <<EOF
 
-	# ---- $name ($tipo) por caminho: $cpath -------------------------------
+	# ---- $name ($tipo) by path: $cpath -------------------------------
 	handle $cpath {
 		redir * $cpath/ 308
 	}
@@ -689,26 +688,26 @@ EOF
 	}
 }
 
-# Interno: túnel Cloudflare e Tailscale (sem TLS, para não expor 443).
-# O guard de remote_ip fica dentro de um route para rodar ANTES de qualquer
-# handle: só localhost e a tailnet (100.64.0.0/10 + ULA do Tailscale) passam;
-# o resto — inclusive quem está na mesma Wi-Fi — recebe 403.
+# Internal: Cloudflare tunnel and Tailscale (no TLS, to avoid exposing 443).
+# The remote_ip guard sits inside a route to run BEFORE any
+# handle: only localhost and the tailnet (100.64.0.0/10 + Tailscale ULA) pass;
+# the rest — including anyone on the same Wi-Fi — gets 403.
 http://:$EDGE_HTTP_PORT {
 	log
 	route {
 		@fora not remote_ip 127.0.0.1/32 ::1/128 100.64.0.0/10 fd7a:115c:a1e0::/48
-		respond @fora "acesso restrito: use a tailnet ou o domínio público" 403
+		respond @fora "restricted access: use the tailnet or the public domain" 403
 		import rotas
 	}
 }
 
-# Direto pela internet: externo 443 -> 8443 (via port forward/UPnP)
+# Direct from the internet: external 443 -> 8443 (via port forward/UPnP)
 https://:$EDGE_HTTPS_PORT {
 	$tls_line
 	log
 	route {
 		@fora not remote_ip 127.0.0.1/32 ::1/128 100.64.0.0/10 fd7a:115c:a1e0::/48
-		respond @fora "acesso restrito: use a tailnet ou o domínio público" 403
+		respond @fora "restricted access: use the tailnet or the public domain" 403
 		import rotas
 	}
 }
@@ -727,8 +726,8 @@ gen_tunnel_config() {
     echo "credentials-file: $EDGE_DIR/credentials.json"
     echo "no-autoupdate: true"
     echo "loglevel: info"
-    # sem "metrics": se uma instância antiga ainda estiver viva, o cloudflared
-    # novo morre com "bind: address already in use" e o túnel fica 530.
+    # no "metrics": if an old instance is still alive, the new cloudflared
+    # dies with "bind: address already in use" and the tunnel returns 530.
     echo "ingress:"
     for name in $(list_apps); do
       [ "$(get_meta "$name" ENABLED)" = "1" ] || continue
@@ -741,7 +740,7 @@ gen_tunnel_config() {
       echo "      connectTimeout: 30s"
       echo "      disableChunkedEncoding: false"
     done
-    # hosts extras: "auth.dominio=9004" -> direto na porta do app
+    # extra hosts: "auth.domain=9004" -> straight to the app port
     for par in ${EXTRA_HOSTS:-}; do
       local host=${par%%=*} porta=${par##*=}
       [ -n "$host" ] && [ -n "$porta" ] && [ "$host" != "$porta" ] || continue
@@ -757,14 +756,14 @@ gen_tunnel_config() {
 
 start_caddy() {
   pid_alive "$STATE_DIR/caddy.pid" && return 0
-  [ -x "$EDGE_DIR/bin/caddy" ] || { warn "caddy não instalado (rode: bash install.sh)"; return 1; }
+  [ -x "$EDGE_DIR/bin/caddy" ] || { warn "caddy not installed (run: bash install.sh)"; return 1; }
   gen_caddyfile >/dev/null
-  info "subindo caddy na :$EDGE_HTTP_PORT"
+  info "starting caddy on :$EDGE_HTTP_PORT"
   nohup "$EDGE_DIR/bin/caddy" run --config "$EDGE_DIR/Caddyfile" --adapter caddyfile \
     >> "$LOG_DIR/caddy.log" 2>&1 &
   echo $! > "$STATE_DIR/caddy.pid"
   sleep 1
-  pid_alive "$STATE_DIR/caddy.pid" || { warn "caddy morreu — veja $LOG_DIR/caddy.log"; return 1; }
+  pid_alive "$STATE_DIR/caddy.pid" || { warn "caddy died — see $LOG_DIR/caddy.log"; return 1; }
 }
 
 reload_caddy() {
@@ -772,16 +771,16 @@ reload_caddy() {
   gen_caddyfile >/dev/null
   if ! "$EDGE_DIR/bin/caddy" reload --config "$EDGE_DIR/Caddyfile" --adapter caddyfile \
       --address 127.0.0.1:2019 >> "$LOG_DIR/caddy.log" 2>&1; then
-    warn "reload do caddy falhou — reiniciando"
+    warn "caddy reload failed — restarting"
     stop_pidfile "$STATE_DIR/caddy.pid"
     start_caddy || true
   fi
   return 0
 }
 
-# ------------------------------------------------------------------ painel OLED (tela)
-# O coletor (vps-tela.py) escreve stats.json a cada 2 s; o Caddy serve a página
-# em /__vps/tela/ e o JSON em /__vps/stats.json, só no endereço local da borda.
+# ------------------------------------------------------------------ OLED panel (tela)
+# The collector (vps-tela.py) writes stats.json every 2 s; Caddy serves the page
+# at /__vps/tela/ and the JSON at /__vps/stats.json, only on the edge local address.
 tela_url() {
   local porta="${EDGE_HTTP_PORT:-8080}"
   printf 'http://127.0.0.1:%s/__vps/tela/' "$porta"
@@ -792,12 +791,12 @@ tela_start() {
   mkdir -p "$TELA_DIR"
   [ -f "$VPS_HOME/bin/vps-tela.html" ] && cp "$VPS_HOME/bin/vps-tela.html" "$TELA_DIR/index.html"
   pid_alive "$STATE_DIR/tela.pid" && return 0
-  command -v python3 >/dev/null 2>&1 || { warn "python3 ausente (pkg install python)"; return 1; }
+  command -v python3 >/dev/null 2>&1 || { warn "python3 missing (pkg install python)"; return 1; }
   setsid nohup python3 "$VPS_HOME/bin/vps-tela.py" >> "$LOG_DIR/tela.log" 2>&1 </dev/null &
   echo $! > "$STATE_DIR/tela.pid"
   sleep 1
   if ! pid_alive "$STATE_DIR/tela.pid"; then
-    warn "coletor do painel não subiu — veja $LOG_DIR/tela.log"
+    warn "panel collector did not start — see $LOG_DIR/tela.log"
     return 1
   fi
 }
@@ -808,17 +807,17 @@ tela_stop() {
 
 start_tunnel() {
   pid_alive "$STATE_DIR/cloudflared.pid" && return 0
-  [ -x "$CF_BIN" ] || { warn "cloudflared não instalado"; return 1; }
+  [ -x "$CF_BIN" ] || { warn "cloudflared not installed"; return 1; }
   local pid
   if [ -n "$TUNNEL_TOKEN" ]; then
-    # token: o próprio cloudflared lê TUNNEL_TOKEN, então aqui não usamos env -u
+    # token: cloudflared itself reads TUNNEL_TOKEN, so we do not use env -u here
     pid=$(cf_bg "$LOG_DIR/cloudflared.log" tunnel --no-autoupdate run --token "$TUNNEL_TOKEN")
   elif [ -f "$EDGE_DIR/credentials.json" ]; then
     gen_tunnel_config >/dev/null
     pid=$(cf_bg "$LOG_DIR/cloudflared.log" tunnel --no-autoupdate \
             --config "$EDGE_DIR/cloudflared.yml" run)
   else
-    warn "nenhum túnel configurado (rode: vpsctl edge setup)"
+    warn "no tunnel configured (run: vpsctl edge setup)"
     return 1
   fi
   echo "$pid" > "$STATE_DIR/cloudflared.pid"
@@ -826,27 +825,27 @@ start_tunnel() {
   pid_alive "$STATE_DIR/cloudflared.pid"
 }
 
-# ------------------------------------------------------------------ projetos
+# ------------------------------------------------------------------ projects
 start_project() {
   local name=$1 alias tipo
   alias=$(container_of "$name")
   pid_alive "$STATE_DIR/$name.pid" && return 0
   tipo=$(get_meta "$name" TIPO)
 
-  # Estático não tem container: é servido pelo próprio caddy, numa porta só
-  # dele. Assim o Funnel (que remove o prefixo do caminho) pode apontar direto
-  # para essa porta, e o projeto mantém o fallback de SPA (try_files).
+  # Static has no container: it is served by Caddy itself, on a port of its
+  # own. That way Funnel (which strips the path prefix) can point straight
+  # to that port, and the project keeps the SPA fallback (try_files).
   if [ "$tipo" = "static" ]; then
     start_static "$name"
     return $?
   fi
 
-  rootfs_ok "$name" || { warn "$name: container ausente"; return 1; }
+  rootfs_ok "$name" || { warn "$name: container missing"; return 1; }
 
-  info "subindo $name"
+  info "starting $name"
 
   if [ "$tipo" = "imagem" ]; then
-    # Imagem Docker/OCI: roda o entrypoint definido pela própria imagem.
+    # Docker/OCI image: runs the entrypoint defined by the image itself.
     local args envs binds b e opts=()
     args=$(get_app_env "$name" IMAGE_ARGS  || true)
     envs=$(get_app_env "$name" IMAGE_ENV   || true)
@@ -864,29 +863,29 @@ start_project() {
 
   echo $! > "$STATE_DIR/$name.pid"
   sleep 2
-  pid_alive "$STATE_DIR/$name.pid" || { warn "$name morreu na subida — veja $LOG_DIR/$name.log"; return 1; }
+  pid_alive "$STATE_DIR/$name.pid" || { warn "$name died while starting — see $LOG_DIR/$name.log"; return 1; }
 }
 
 stop_project() {
   local name=$1 alias
   alias=$(container_of "$name")
-  info "parando $name"
-  # derruba a árvore inteira do container (proot-distro 5)
+  info "stopping $name"
+  # kills the whole container tree (proot-distro 5)
   [ "$(get_meta "$name" TIPO 2>/dev/null)" = "static" ] || proot-distro kill "$alias" >/dev/null 2>&1 || true
   stop_pidfile "$STATE_DIR/$name.pid"
   return 0
 }
 
-# Caddy dedicado a um site estático (porta própria, com fallback de SPA).
+# Dedicated Caddy for a static site (own port, with SPA fallback).
 start_static() {
   local name=$1 port cfg
   port=$(get_meta "$name" PORT 2>/dev/null || true)
   if [ -z "$port" ]; then
-    warn "$name (estático) sem porta — recrie com: vpsctl new $name --tipo static"
+    warn "$name (static) has no port — recreate with: vpsctl new $name --tipo static"
     return 1
   fi
   pid_alive "$STATE_DIR/$name.pid" && return 0
-  [ -x "$EDGE_DIR/bin/caddy" ] || { warn "caddy não instalado (rode: bash install.sh)"; return 1; }
+  [ -x "$EDGE_DIR/bin/caddy" ] || { warn "caddy not installed (run: bash install.sh)"; return 1; }
   mkdir -p "$APPS_DIR/$name/site"
   cfg="$APPS_DIR/$name/Caddyfile"
   cat > "$cfg" <<EOF
@@ -901,12 +900,12 @@ http://:$port {
 	file_server
 }
 EOF
-  info "subindo $name (estático na :$port)"
+  info "starting $name (static on :$port)"
   nohup "$EDGE_DIR/bin/caddy" run --config "$cfg" --adapter caddyfile \
     >> "$LOG_DIR/$name.log" 2>&1 < /dev/null &
   echo $! > "$STATE_DIR/$name.pid"
   sleep 1
-  pid_alive "$STATE_DIR/$name.pid" || { warn "$name não subiu — veja $LOG_DIR/$name.log"; return 1; }
+  pid_alive "$STATE_DIR/$name.pid" || { warn "$name did not start — see $LOG_DIR/$name.log"; return 1; }
   return 0
 }
 
@@ -924,7 +923,7 @@ restart_project() {
   fi
 }
 
-# ------------------------------------------------------------------ utilidades
+# ------------------------------------------------------------------ utilities
 mem_total_mb()     { awk '/MemTotal/     {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0; }
 mem_available_mb() { awk '/MemAvailable/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0; }
 
@@ -939,13 +938,13 @@ disk_free_gb() {
   df -k "$HOME" 2>/dev/null | awk 'NR==2 {printf "%d", $4/1024/1024}'
 }
 
-# defaults seguros mesmo se quem carregou a lib não chamar load_global()
+# safe defaults even if whoever loaded the lib does not call load_global()
 load_global
 
 
 # ------------------------------------------------------------------ backup
-# Um backup por dia, disparado pelo watchdog (não depende de cron, que no
-# Android morre junto com o app se não houver wake-lock).
+# One backup per day, triggered by the watchdog (does not depend on cron, which
+# on Android dies with the app if there is no wake-lock).
 BACKUP_MARCA="$STATE_DIR/backup.ultimo"
 BACKUP_OK_LOCAL="$STATE_DIR/backup.ok.local"
 BACKUP_OK_REMOTO="$STATE_DIR/backup.ok.remoto"
@@ -957,7 +956,7 @@ backup_devido() {
   local hoje; hoje=$(date +%Y-%m-%d)
   local hora; hora=$(date +%H)
   [ "$(backup_ultimo_dia)" = "$hoje" ] && return 1
-  # 10# evita "08" ser lido como octal
+  # 10# prevents "08" from being read as octal
   [ $((10#$hora)) -ge $((10#$BACKUP_HORA)) ]
 }
 
@@ -970,8 +969,8 @@ restic_env() {
   export RESTIC_PASSWORD_FILE="$RESTIC_PASS"
 }
 
-# Um snapshot deduplicado. Monta um diretório efêmero com dumps e segredos e
-# manda junto com /srv de cada projeto; o restic guarda só o que mudou.
+# One deduplicated snapshot. Builds an ephemeral directory with dumps and secrets
+# and sends it along with each project /srv; restic stores only what changed.
 backup_restic() {
   restic_env
   local stage="$STATE_DIR/backup-stage" app
@@ -1008,20 +1007,20 @@ backup_restic() {
     [ -d "$(rootfs_of "$app")/srv" ] && alvos+=("$(rootfs_of "$app")/srv")
   done
 
-  # O Android nega xattr em /data (user.serial): o restic avisa e sai com
-  # código 3 mesmo tendo salvo o snapshot. Por isso 0 e 3 são sucesso.
+  # Android denies xattr on /data (user.serial): restic warns and exits with
+  # code 3 even after saving the snapshot. So 0 and 3 are success.
   local rc=0
   restic backup --tag vps-fold6 --host fold6 \
     --exclude node_modules --exclude .venv --exclude .git --exclude '*.log' \
     "${alvos[@]}" >> "$LOG_DIR/backup.log" 2>&1 || rc=$?
-  # 0 = ok; 3 = salvou, mas algo não pôde ser lido (aviso). Outros = falha real.
+  # 0 = ok; 3 = saved, but something could not be read (warning). Others = real failure.
   if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then
-    printf '%s restic backup saiu com %s\n' "$(date '+%Y-%m-%d %H:%M')" "$rc" >> "$LOG_DIR/backup.log"
+    printf '%s restic backup exited with %s\n' "$(date '+%Y-%m-%d %H:%M')" "$rc" >> "$LOG_DIR/backup.log"
     return 1
   fi
 
-  # forget é barato; prune (que reescreve pacotes) custa ~1 min. Roda aos
-  # domingos, quando o custo não incomoda.
+  # forget is cheap; prune (which rewrites packs) costs ~1 min. Runs on
+  # Sundays, when the cost does not bother.
   if [ "$(date +%u)" = "7" ]; then
     restic forget --prune \
       --keep-daily "$RESTIC_KEEP_DAILY" --keep-weekly "$RESTIC_KEEP_WEEKLY" \
@@ -1043,7 +1042,7 @@ backup_rodar() {
       echo "$(date +%Y-%m-%d)" > "$BACKUP_MARCA"
       return 0
     fi
-    printf '%s restic FALHOU, caindo para .tgz\n' "$(date '+%Y-%m-%d %H:%M')" >> "$LOG_DIR/backup.log"
+    printf '%s restic FAILED, falling back to .tgz\n' "$(date '+%Y-%m-%d %H:%M')" >> "$LOG_DIR/backup.log"
   fi
   backup_tgz
 }
@@ -1054,13 +1053,13 @@ backup_tgz() {
   dir="$BACKUP_DIR/$stamp"
   mkdir -p "$dir" || return 1
 
-  # configuração e borda (sem os binários, que são grandes e baixáveis)
+  # configuration and edge (without the binaries, which are large and downloadable)
   cp "$ETC_DIR/global.env" "$dir/global.env" 2>/dev/null || true
   cp "$EDGE_DIR/Caddyfile" "$dir/Caddyfile" 2>/dev/null || true
   cp "$EDGE_DIR/cloudflared.yml" "$dir/cloudflared.yml" 2>/dev/null || true
   cp "$EDGE_DIR/tunnel-id" "$dir/tunnel-id" 2>/dev/null || true
 
-  # credenciais: sem elas o restore não reconecta túnel, tailnet nem SSH
+  # credentials: without them restore does not reconnect tunnel, tailnet or SSH
   tar -czf "$dir/segredos.tgz" -C "$HOME" \
     .cloudflared/cert.pem \
     .ts/tailscaled.state \
@@ -1094,7 +1093,7 @@ backup_tgz() {
     fi
   done
 
-  # tudo num arquivo só: mais fácil de copiar e de enviar
+  # everything in one file: easier to copy and upload
   tar -czf "$BACKUP_DIR/$stamp.tgz" -C "$BACKUP_DIR" "$stamp" 2>/dev/null && rm -rf "$dir"
 
   size=$(du -sh "$BACKUP_DIR/$stamp.tgz" 2>/dev/null | cut -f1)
@@ -1110,39 +1109,39 @@ backup_enviar() {
   local arq=$1
   [ -n "${RCLONE_REMOTE:-}" ] || return 0
   command -v rclone >/dev/null 2>&1 || {
-    printf '%s rclone ausente: backup só local\n' "$(date '+%Y-%m-%d %H:%M')" >> "$LOG_DIR/backup.log"
+    printf '%s rclone missing: local backup only\n' "$(date '+%Y-%m-%d %H:%M')" >> "$LOG_DIR/backup.log"
     return 0
   }
   if rclone copy "$BACKUP_DIR/$arq" "$RCLONE_REMOTE" --no-traverse >> "$LOG_DIR/backup.log" 2>&1; then
     date +%s > "$BACKUP_OK_REMOTO"
-    printf '%s enviado para %s\n' "$(date '+%Y-%m-%d %H:%M')" "$RCLONE_REMOTE" >> "$LOG_DIR/backup.log"
+    printf '%s uploaded to %s\n' "$(date '+%Y-%m-%d %H:%M')" "$RCLONE_REMOTE" >> "$LOG_DIR/backup.log"
   else
     date +%s > "$BACKUP_FALHA"
-    printf '%s FALHOU o envio para %s\n' "$(date '+%Y-%m-%d %H:%M')" "$RCLONE_REMOTE" >> "$LOG_DIR/backup.log"
+    printf '%s FAILED to upload to %s\n' "$(date '+%Y-%m-%d %H:%M')" "$RCLONE_REMOTE" >> "$LOG_DIR/backup.log"
   fi
 }
 
 backup_limpar() {
   local dias="${BACKUP_DIAS:-14}"
-  # Em modo restic, o repositório NUNCA pode ser tocado por retenção baseada em
-  # idade: o restic já poda por política (forget --prune). Um delete por idade
-  # aqui destruiria o repositório.
+  # In restic mode, the repository must NEVER be touched by age-based
+  # retention: restic already prunes by policy (forget --prune). An age-based
+  # delete here would destroy the repository.
   if restic_ok; then
     find "$BACKUP_DIR" -maxdepth 1 -name '*.tgz' -mtime "+$dias" -delete 2>/dev/null || true
     return 0
   fi
-  # local: apaga .tgz mais velhos que N dias
+  # local: deletes .tgz older than N days
   find "$BACKUP_DIR" -maxdepth 1 -name '*.tgz' -mtime "+$dias" -delete 2>/dev/null || true
-  # pastas do formato antigo (AAAAmmdd-HHMMSS), nunca um repositório restic
+  # old-format folders (YYYYMMDD-HHMMSS), never a restic repository
   find "$BACKUP_DIR" -maxdepth 1 -type d -mtime "+$dias" -name '[0-9]*-[0-9]*' \
     -exec rm -rf {} + 2>/dev/null || true
-  # remoto: mesma janela
+  # remote: same window
   if [ -n "${RCLONE_REMOTE:-}" ] && command -v rclone >/dev/null 2>&1; then
     rclone delete "$RCLONE_REMOTE" --min-age "${dias}d" >> "$LOG_DIR/backup.log" 2>&1 || true
   fi
 }
 
-# Horas desde o carimbo (epoch) de um arquivo. Falha se não existir.
+# Hours since the file epoch stamp. Fails if it does not exist.
 backup_idade_horas() {
   local f=$1 ts
   [ -s "$f" ] || return 1
@@ -1153,114 +1152,114 @@ backup_idade_horas() {
 
 backup_status() {
   local ultimo; ultimo=$(backup_ultimo_dia)
-  printf '%-14s %s\n' "último" "${ultimo:-nunca}"
-  printf '%-14s %s\n' "agendado" "todo dia às ${BACKUP_HORA}h (pelo watchdog)"
+  printf '%-14s %s\n' "last" "${ultimo:-never}"
+  printf '%-14s %s\n' "scheduled" "daily at ${BACKUP_HORA}h (by the watchdog)"
   if restic_ok; then
     restic_env
     local n; n=$(restic snapshots --json 2>/dev/null | grep -o '"short_id"' | wc -l | tr -d ' ')
-    printf '%-14s %s\n' "modo" "restic (deduplicado, incremental)"
-    printf '%-14s %s\n' "repositório" "$RESTIC_REPOSITORY"
+    printf '%-14s %s\n' "mode" "restic (deduplicated, incremental)"
+    printf '%-14s %s\n' "repository" "$RESTIC_REPOSITORY"
     printf '%-14s %s\n' "snapshots" "${n:-?}"
-    printf '%-14s %s\n' "retenção" "${RESTIC_KEEP_DAILY} diários · ${RESTIC_KEEP_WEEKLY} semanais · ${RESTIC_KEEP_MONTHLY} mensais"
+    printf '%-14s %s\n' "retention" "${RESTIC_KEEP_DAILY} daily · ${RESTIC_KEEP_WEEKLY} weekly · ${RESTIC_KEEP_MONTHLY} monthly"
   else
-    printf '%-14s %s\n' "modo" "tgz (completo por dia)"
-    printf '%-14s %s\n' "retenção" "${BACKUP_DIAS} dias"
+    printf '%-14s %s\n' "mode" "tgz (full daily)"
+    printf '%-14s %s\n' "retention" "${BACKUP_DIAS} days"
   fi
   if restic_ok; then
     :
   else
-    printf '%-14s %s\n' "destino" "${RCLONE_REMOTE:-só local ($BACKUP_DIR)}"
+    printf '%-14s %s\n' "destination" "${RCLONE_REMOTE:-local only ($BACKUP_DIR)}"
   fi
-  printf '%-14s %s\n' "tamanho" "$(du -sh "$BACKUP_DIR" 2>/dev/null | cut -f1 || echo -)"
+  printf '%-14s %s\n' "size" "$(du -sh "$BACKUP_DIR" 2>/dev/null | cut -f1 || echo -)"
   local h
   local rotulo="local ok"
-  restic_ok && rotulo="último snap"
+  restic_ok && rotulo="last snap"
   if h=$(backup_idade_horas "$BACKUP_OK_LOCAL"); then
-    printf '%-14s %s\n' "$rotulo" "há ${h}h"
+    printf '%-14s %s\n' "$rotulo" "${h}h ago"
   else
-    printf '%-14s %s\n' "$rotulo" "nunca"
+    printf '%-14s %s\n' "$rotulo" "never"
   fi
   if [ -n "${RCLONE_REMOTE:-}" ] && ! restic_ok; then
     if h=$(backup_idade_horas "$BACKUP_OK_REMOTO"); then
-      printf '%-14s %s\n' "drive ok" "há ${h}h"
+      printf '%-14s %s\n' "drive ok" "${h}h ago"
     else
-      printf '%-14s %s\n' "drive ok" "nunca"
+      printf '%-14s %s\n' "drive ok" "never"
     fi
     if h=$(backup_idade_horas "$BACKUP_FALHA"); then
-      # falha só importa se for mais recente que o último sucesso
+      # failure only matters if it is more recent than the last success
       local ok_h; ok_h=$(backup_idade_horas "$BACKUP_OK_REMOTO" || echo 999999)
-      [ "$h" -lt "${ok_h:-999999}" ] && printf '%-14s %s\n' "última falha" "há ${h}h (veja logs/backup.log)"
+      [ "$h" -lt "${ok_h:-999999}" ] && printf '%-14s %s\n' "last failure" "${h}h ago (see logs/backup.log)"
     fi
   fi
 }
 
 
-# ------------------------------------------------------- recuperação do backup
-# A senha do repositório restic só existe no aparelho. Se ele morrer, os
-# snapshots no Drive ficam ilegíveis. Esta rotina publica uma cópia para
-# recuperação num diretório separado do repositório.
+# ------------------------------------------------------- backup recovery
+# The restic repository password only exists on the device. If it dies, the
+# snapshots on Drive become unreadable. This routine publishes a recovery copy
+# in a directory separate from the repository.
 #
-# Trade-off explícito: com a senha ao lado do backup, quem obtiver acesso ao
-# Drive consegue ler tudo. Ela protege contra Google, contra arquivo vazado
-# isoladamente e contra aparelho roubado — não contra conta do Drive
-# comprometida. Por isso o diretório de recuperação é separado e pode ser
-# movido para outro provedor depois.
+# Explicit trade-off: with the password next to the backup, anyone who gains
+# access to Drive can read everything. It protects against Google, against a
+# single leaked file and against a stolen device — not against a compromised
+# Drive account. That is why the recovery directory is separate and can be
+# moved to another provider later.
 backup_recovery_publicar() {
   local destino="${BACKUP_RECOVERY_REMOTE:-}" senha
-  [ -s "$RESTIC_PASS" ] || { warn "senha do repositório não existe (rode: vpsctl backup init)"; return 1; }
+  [ -s "$RESTIC_PASS" ] || { warn "repository password does not exist (run: vpsctl backup init)"; return 1; }
   senha=$(cat "$RESTIC_PASS")
 
-  echo "${C_BLD}SENHA DO REPOSITÓRIO (guarde também no gerenciador de senhas):${C_RESET}"
+  echo "${C_BLD}REPOSITORY PASSWORD (also store it in your password manager):${C_RESET}"
   echo
   echo "    $senha"
   echo
 
   if [ -z "$destino" ]; then
-    note "BACKUP_RECOVERY_REMOTE não configurado — só mostrei a senha."
-    note "para publicar: echo 'BACKUP_RECOVERY_REMOTE=gdrive:backups/fold6-recuperacao' >> $ETC_DIR/global.env"
+    note "BACKUP_RECOVERY_REMOTE not configured — only printed the password."
+    note "to publish: echo 'BACKUP_RECOVERY_REMOTE=gdrive:backups/fold6-recuperacao' >> $ETC_DIR/global.env"
     return 0
   fi
-  command -v rclone >/dev/null 2>&1 || { warn "rclone não instalado"; return 1; }
+  command -v rclone >/dev/null 2>&1 || { warn "rclone not installed"; return 1; }
 
   local tmp; tmp=$(mktemp -d)
   printf '%s\n' "$senha" > "$tmp/restic.pass"
   cat > "$tmp/COMO-RESTAURAR.txt" <<EOF
-RECUPERAÇÃO DO BACKUP DO FOLD
-=============================
+FOLD BACKUP RECOVERY
+====================
 
-Este diretório contém a senha do repositório restic dos backups do celular.
+This directory contains the restic repository password for the phone backups.
 
-REPOSITÓRIO: ${RESTIC_REPOSITORY}
-SENHA:       ver restic.pass (ao lado)
+REPOSITORY: ${RESTIC_REPOSITORY}
+PASSWORD:   see restic.pass (next to this file)
 
-RESTAURAR (em qualquer computador com restic e rclone):
+RESTORE (on any computer with restic and rclone):
 
-  # 1. configure o rclone com a MESMA conta Google
+  # 1. configure rclone with the SAME Google account
   rclone config
 
-  # 2. aponte para o repositório e informe a senha
+  # 2. point to the repository and provide the password
   export RESTIC_REPOSITORY="${RESTIC_REPOSITORY}"
   export RESTIC_PASSWORD_FILE=./restic.pass
 
-  # 3. veja o que existe
+  # 3. see what exists
   restic snapshots
 
-  # 4. restaure tudo para uma pasta
-  restic restore latest --target ./restaurado
+  # 4. restore everything to a folder
+  restic restore latest --target ./restored
 
-  # 5. banco de um projeto (o dump está dentro do snapshot)
-  restic dump latest "/data/data/com.termux/files/home/vps/state/backup-stage/meuapp.sql.gz" | gunzip | psql ...
+  # 5. project database (the dump is inside the snapshot)
+  restic dump latest "/data/data/com.termux/files/home/vps/state/backup-stage/myapp.sql.gz" | gunzip | psql ...
 
- Observação: os caminhos dentro do snapshot são do celular
- (/data/data/com.termux/files/home/...). Use --target e navegue.
+ Note: paths inside the snapshot are from the phone
+ (/data/data/com.termux/files/home/...). Use --target and browse.
 
-Publicado em: $(date '+%Y-%m-%d %H:%M')
+Published at: $(date '+%Y-%m-%d %H:%M')
 EOF
   if rclone copy "$tmp" "$destino" --no-traverse >/dev/null 2>&1; then
-    ok "cópia de recuperação publicada em $destino"
-    printf '%s recuperação publicada em %s\n' "$(date '+%Y-%m-%d %H:%M')" "$destino" >> "$LOG_DIR/backup.log"
+    ok "recovery copy published at $destino"
+    printf '%s recovery published at %s\n' "$(date '+%Y-%m-%d %H:%M')" "$destino" >> "$LOG_DIR/backup.log"
   else
-    warn "falhou publicar a recuperação em $destino"
+    warn "failed to publish the recovery copy at $destino"
     rm -rf "$tmp"; return 1
   fi
   rm -rf "$tmp"

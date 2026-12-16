@@ -1,21 +1,21 @@
-## O que mudou
+## What changed
 
-<!-- Resumo curto do problema e da solução. -->
+<!-- Short summary of the problem and the solution. -->
 
-## Por que
+## Why
 
-<!-- A motivação: bug, limitação, uso real que pediu isso. -->
+<!-- The motivation: bug, limitation, real usage that asked for this. -->
 
-## Como testei
+## How I tested
 
-- [ ] `bash -n` nos scripts e `python3 -m py_compile bin/vps-tela.py`
-- [ ] Testado num Termux de verdade (quando mexe em `vpsctl`/runner/Caddy/painel)
-- [ ] `vpsctl doctor` fechou "tudo certo" (quando aplicável)
-- [ ] Painel OLED sem corte/rolagem nos 4 layouts (quando aplicável)
+- [ ] `bash -n` on the scripts and `python3 -m py_compile bin/vps-tela.py`
+- [ ] Tested on a real Termux (when touching `vpsctl`/runner/Caddy/dashboard)
+- [ ] `vpsctl doctor` ended with "all good" (when applicable)
+- [ ] OLED dashboard with no clipping/scrolling in the 4 layouts (when applicable)
 
 ## Checklist
 
-- [ ] Sem segredos, tokens, IPs reais ou dados pessoais no diff
-- [ ] Exemplos usando `seudominio.com`
-- [ ] `README.md` / `docs` atualizados se o comportamento mudou
-- [ ] `CHANGELOG.md` atualizado
+- [ ] No secrets, tokens, real IPs, or personal data in the diff
+- [ ] Examples using `example.com`
+- [ ] `README.md` / `docs` updated if the behavior changed
+- [ ] `CHANGELOG.md` updated

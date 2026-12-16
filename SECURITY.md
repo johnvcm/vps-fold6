@@ -1,43 +1,43 @@
-# Segurança
+# Security
 
-O kit roda no seu próprio aparelho, com acesso à sua rede e aos seus dados.
-Levamos os relatos a sério.
+The kit runs on your own device, with access to your network and your data.
+We take reports seriously.
 
-## Como relatar
+## How to report
 
-- **Não abra uma issue pública** para vulnerabilidades.
-- Use o *Report a vulnerability* do GitHub em **Security → Advisories** deste
-  repositório (recomendado; fica privado entre você e o mantenedor). Se não
-  conseguir, abra uma issue mínima pedindo contato privado, sem detalhes.
-- Inclua: versão do kit (tag), versão do Android/Termux, passo a passo, impacto
-  e o que você já tentou. **Remova tokens, chaves, IPs reais e prints de
-  `secrets.env`/`global.env`** antes de enviar.
+- **Do not open a public issue** for vulnerabilities.
+- Use GitHub's *Report a vulnerability* under **Security → Advisories** for this
+  repository (recommended; it stays private between you and the maintainer). If
+  you can't, open a minimal issue asking for private contact, with no details.
+- Include: kit version (tag), Android/Termux version, step by step, impact,
+  and what you already tried. **Remove tokens, keys, real IPs, and screenshots of
+  `secrets.env`/`global.env`** before sending.
 
-## Escopo
+## Scope
 
-Vulnerabilidades nos scripts deste repositório: exposição indevida de portas,
-escape do guard do Caddy, escrita fora do lugar em `vpsctl`/`install.sh`,
-exposição de segredos em logs/backup/arquivos gerados, falha de autenticação
-ou de permissões no que o kit configura.
+Vulnerabilities in this repository's scripts: improper port exposure, bypassing
+Caddy's guard, writes outside the intended place in `vpsctl`/`install.sh`, secret
+exposure in logs/backups/generated files, authentication or permission failures
+in what the kit configures.
 
-Fora do escopo: vulnerabilidades no Termux, Android, proot-distro, Caddy,
-cloudflared, Tailscale, restic, rclone ou nos apps que você instala — reporte
-aos projetos donos. Configuração do seu aparelho (senha fraca, aparelho
-desbloqueado, conta do Google comprometida) também não é do kit.
+Out of scope: vulnerabilities in Termux, Android, proot-distro, Caddy,
+cloudflared, Tailscale, restic, rclone, or the apps you install — report them
+to the owning projects. Your own device configuration (weak password, unlocked
+device, compromised Google account) isn't the kit's either.
 
-## Modelo de ameaça (resumo)
+## Threat model (summary)
 
-Leia [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) §5 e
-[`docs/LICOES.md`](docs/LICOES.md) §7. Pontos que importam:
+Read [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) §5 and
+[`docs/LICOES.md`](docs/LICOES.md) §7. Points that matter:
 
-- **Exposição**: caddy/cloudflared expõem só o que você publica com
-  `vpsctl expose`/`publico`; bancos ficam em `127.0.0.1` e o acesso é por SSH
-  na tailnet. O guard do Caddy libera só localhost e `100.64.0.0/10`.
-- **Segredos**: vão em `/srv/secrets.env` (chmod 600) e `~/vps/etc/global.env`
-  (600); um deploy nunca deve reescrever `secrets.env`. O backup inclui esses
-  arquivos — trate o destino remoto como sensível.
-- **Backup**: o restic cifra no cliente; a senha fica em `restic.pass` e a
-  cópia de recuperação em `BACKUP_RECOVERY_REMOTE`. Quem tiver o Drive *e* a
-  senha lê o backup.
-- **Sem root**: o kit não pede root nem desbloqueia o bootloader; também não
-  isola redes entre projetos (a rede é compartilhada com o Android).
+- **Exposure**: caddy/cloudflared expose only what you publish with
+  `vpsctl expose`/`publico`; databases stay on `127.0.0.1` and access is via SSH
+  on the tailnet. Caddy's guard allows only localhost and `100.64.0.0/10`.
+- **Secrets**: go in `/srv/secrets.env` (chmod 600) and `~/vps/etc/global.env`
+  (600); a deploy must never rewrite `secrets.env`. Backups include those
+  files — treat the remote destination as sensitive.
+- **Backup**: restic encrypts on the client; the password stays in `restic.pass`
+  and the recovery copy in `BACKUP_RECOVERY_REMOTE`. Anyone with the Drive *and*
+  the password can read the backup.
+- **No root**: the kit doesn't ask for root or unlock the bootloader; it also
+  doesn't isolate networks between projects (the network is shared with Android).

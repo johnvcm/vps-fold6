@@ -1,32 +1,32 @@
-# Aprendizados de implantação
+# Deployment lessons learned
 
-O que a prática no Fold ensinou ao colocar um app de verdade no ar — SPA + API
-Node + Postgres + SSE + agente de IA + app Android (Capacitor) — e que vale para
-qualquer próximo projeto neste kit.
+What practice on the Fold taught us while putting a real app live — SPA + API
+Node + Postgres + SSE + AI agent + Android app (Capacitor) — and that applies to
+any next project on this kit.
 
-Formato de cada item: **o que aparece → por que → o que fazer**. No fim há um
-checklist para copiar e uma tabela de sintoma → causa.
+Format of each item: **what shows up → why → what to do**. At the end there is
+a checklist to copy and a symptom → cause table.
 
-> Os casos citados (um app de finanças, `app.seudominio.com`,
-> `auth.seudominio.com`) são só exemplos concretos; os princípios são do kit,
-> não do app.
+> The cases mentioned (a finance app, `app.example.com`,
+> `auth.example.com`) are just concrete examples; the principles belong to the kit,
+> not to the app.
 
 ---
 
-## 1. Borda e túnel
+## 1. Edge and tunnel
 
-### 1.1 Streaming (SSE) atravessa o túnel — se você não atrapalhar
+### 1.1 Streaming (SSE) goes through the tunnel — if you don't get in the way
 
-Medido num app real: pelo caminho navegador → Cloudflare → túnel → Caddy → app, os
-pedaços de um stream SSE chegaram a cada ~20 ms (o primeiro token levou ~5 s
-por causa do raciocínio do modelo, não da rede). Ou seja: **não precisa de
-WebSocket nem de gambiarra** para streaming atrás do túnel.
+Measured on a real app: along the path browser → Cloudflare → tunnel → Caddy → app, the
+chunks of an SSE stream arrived every ~20 ms (the first token took ~5 s
+because of the model's reasoning, not the network). In other words: **you don't need
+WebSocket or any hack** for streaming behind the tunnel.
 
-O que faz funcionar:
+What makes it work:
 
-- O Caddy do kit já usa `flush_interval -1` e timeouts de 20 min no
-  `reverse_proxy`. Sem `flush_interval -1`, o Caddy segura o corpo até o fim.
-- Na resposta do app, evite qualquer camada que junte pedaços:
+- The kit's Caddy already uses `flush_interval -1` and 20 min timeouts in
+  `reverse_proxy`. Without `flush_interval -1`, Caddy holds the body until the end.
+- In the app response, avoid any layer that batches chunks:
 
 ```http
 Content-Type: text/event-stream; charset=utf-8
@@ -35,78 +35,78 @@ Connection: keep-alive
 X-Accel-Buffering: no
 ```
 
-- Cada evento é `event: nome` + `data: {json}` separados por linha em branco:
+- Each event is `event: <name>` + `data: {json}` separated by a blank line:
 
 ```
 event: delta
-data: {"text":"Olá"}
+data: {"text":"Hello"}
 
 event: done
 data: {"content":[...],"stop_reason":"end_turn"}
 ```
 
-- Em Hono (ou `node:http`), devolva o `ReadableStream` direto no corpo com
-  status 200; não `await` completo antes de responder.
-- **Erro depois do cabeçalho enviado** não pode virar status HTTP. O status já
-  é 200; mande um evento `error` com o status real no payload e o cliente
-  decide (`401`/`429` desistem, `5xx` podem ser repetidos).
+- In Hono (or `node:http`), return the `ReadableStream` straight in the body with
+  status 200; don't `await` completion before responding.
+- **An error after the header has been sent** can't become an HTTP status. The status is already
+  200; send an `error` event with the real status in the payload and let the client
+  decide (`401`/`429` give up, `5xx` can be retried).
 
 ```json
 event: error
 data: {"status":502,"body":{"error":"ia"}}
 ```
 
-- Conexão longa parada por volta de ~100 s pode ser cortada pelo Cloudflare:
-  mande um comentário `: ping` a cada 25 s em streams ociosos.
+- A long idle connection around ~100 s may be cut by Cloudflare:
+  send a `: ping` comment every 25 s on idle streams.
 
-### 1.2 Um segundo nome para o mesmo app (`EXTRA_HOSTS`)
+### 1.2 A second name for the same app (`EXTRA_HOSTS`)
 
-O caso que pediu isso: login com Google no app Android precisa abrir uma
-**origem diferente** da do app (o WebView só entrega URLs de outro host ao
-navegador do sistema). O kit resolve com `EXTRA_HOSTS` no `global.env`:
+The case that asked for this: Google login in the Android app needs to open an
+**origin different** from the app's (the WebView only hands URLs from another host to the
+system browser). The kit solves it with `EXTRA_HOSTS` in `global.env`:
 
 ```bash
 # ~/vps/etc/global.env
-EXTRA_HOSTS="auth.seudominio.com=9004"
+EXTRA_HOSTS="auth.example.com=9004"
 ```
 
 ```bash
-vpsctl edge restart       # regenera o cloudflared.yml e reinicia o túnel
-# DNS: crie uma vez o CNAME auth → <uuid>.<tunel>.cfargotunnel.com
-# (cloudflared tunnel route dns <tunel> auth.seudominio.com)
+vpsctl edge restart       # regenerates cloudflared.yml and restarts the tunnel
+# DNS: create the CNAME auth → <uuid>.<tunnel>.cfargotunnel.com once
+# (cloudflared tunnel route dns <tunnel> auth.example.com)
 ```
 
-- O host extra aponta **direto para a porta do app**, sem passar pelo Caddy nem
-  pelo guard de `remote_ip`. O app vê o mesmo cookie e a mesma sessão (mesma
-  porta, mesmo banco).
-- Lembre de reiniciar o túnel: `global.env` só é lido na geração do
-  `cloudflared.yml` (`vpsctl edge restart` faz as duas coisas).
-- Use apenas quando o hostname realmente precisa existir fora do app (OAuth,
-  página de retorno de pagamento). O padrão continua: um domínio só pelo Caddy.
+- The extra host points **straight to the app port**, without going through Caddy or
+  the `remote_ip` guard. The app sees the same cookie and the same session (same
+  port, same database).
+- Remember to restart the tunnel: `global.env` is only read when generating
+  `cloudflared.yml` (`vpsctl edge restart` does both).
+- Use it only when the hostname really needs to exist outside the app (OAuth,
+  payment return page). The default remains: a single domain through Caddy.
 
 ---
 
-## 2. Autenticação própria (sem Firebase)
+## 2. Own authentication (no Firebase)
 
-### 2.1 Três portas, uma sessão só
+### 2.1 Three doors, one session
 
-O desenho que ficou:
+The design that stuck:
 
-| entrada | como funciona | onde roda |
+| entry | how it works | where it runs |
 |---|---|---|
-| e-mail + senha | `scrypt` no servidor, comparing em tempo constante | qualquer navegador/WebView |
-| passkey (WebAuthn) | WebAuthn do sistema (Face ID / digital) | navegador/WebView |
-| Google | só **identidade**: ID token assinado → servidor valida → emite a nossa sessão | GIS no navegador, navegador do sistema no app |
+| email + password | `scrypt` on the server, compared in constant time | any browser/WebView |
+| passkey (WebAuthn) | system WebAuthn (Face ID / fingerprint) | browser/WebView |
+| Google | **identity only**: signed ID token → server validates → issues our session | GIS in the browser, system browser in the app |
 
-Regra que vale para qualquer provedor externo: **ele atesta quem é a pessoa; os
-dados do app nunca passam por ele.** No primeiro login Google a conta nasce com
-senha aleatória inutilizável (acesso fica por Google ou passkey).
+A rule that applies to any external provider: **it attests who the person is; the
+app's data never passes through it.** On the first Google login the account is born with an
+unusable random password (access stays via Google or passkey).
 
-Sessão: cookie `httpOnly`, `SameSite=Lax`, `Secure`, deslizante (~180 dias).
-Como tudo roda na mesma origem (app + `/api`), não existe CORS nem cookie de
-terceiros.
+Session: `httpOnly` cookie, `SameSite=Lax`, `Secure`, sliding (~180 days).
+Since everything runs on the same origin (app + `/api`), there is no CORS and no third-party
+cookie.
 
-### 2.2 Validar o ID token do Google no servidor
+### 2.2 Validate the Google ID token on the server
 
 ```ts
 import { createRemoteJWKSet, jwtVerify } from "jose";
@@ -117,19 +117,19 @@ const { payload } = await jwtVerify(credential, GOOGLE_JWKS, {
   issuer: ["https://accounts.google.com", "accounts.google.com"],
   audience: GOOGLE_CLIENT_ID,
 });
-if (payload.email_verified !== true) throw new Error("e-mail não verificado");
+if (payload.email_verified !== true) throw new Error("email not verified");
 const email = String(payload.email).toLowerCase();
 ```
 
-- Confira sempre **issuer, audience e `email_verified`**. Nunca confie no token
-  sem checar as chaves públicas do Google.
-- **Cliente OAuth tipo Web** (não Desktop) para o GIS no navegador, com
-  `https://<seu-dominio>` nas *origens JavaScript autorizadas*. O cliente
-  Desktop que o rclone usa **não serve** para o GIS.
-- O servidor expõe `/api/auth/google/config` com o `client_id`; trocar o
-  cliente não exige rebuild do app.
-- No login existente, renove foto e nome do `id_token` (`coalesce`), senão a
-  foto do Google nunca aparece:
+- Always check **issuer, audience and `email_verified`**. Never trust the token
+  without checking Google's public keys.
+- **Web-type OAuth client** (not Desktop) for GIS in the browser, with
+  `https://<your-domain>` in *Authorized JavaScript origins*. The Desktop client that
+  rclone uses **does not work** for GIS.
+- The server exposes `/api/auth/google/config` with the `client_id`; swapping the
+  client doesn't require rebuilding the app.
+- On an existing login, refresh the photo and name from the `id_token` (`coalesce`), otherwise the
+  Google photo never shows up:
 
 ```sql
 update users set photo_url = coalesce($2, photo_url),
@@ -137,59 +137,59 @@ update users set photo_url = coalesce($2, photo_url),
 where id = $1
 ```
 
-- Segredos (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`)
-  vão em `/srv/secrets.env`. Um deploy que reescreve `app.env` não os apaga.
+- Secrets (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`)
+  go in `/srv/secrets.env`. A deploy that rewrites `app.env` doesn't erase them.
 
-### 2.3 Android: Google **não** faz login dentro do WebView
+### 2.3 Android: Google **does not** log in inside a WebView
 
-Dois fatos que custaram tempo:
+Two facts that cost time:
 
-1. O Google bloqueia fluxo OAuth dentro de WebView.
-2. O WebView do Capacitor **não tem o bridge** do Capacitor — plugin que abre
-   navegador in-app não ajuda.
+1. Google blocks the OAuth flow inside a WebView.
+2. Capacitor's WebView **doesn't have the Capacitor bridge** — a plugin that opens an
+   in-app browser doesn't help.
 
-A saída foi tirar o login do WebView, sem deep link e sem bridge:
+The way out was to move login out of the WebView, with no deep link and no bridge:
 
 ```
 App (WebView)
-  └─ window.open("https://auth.seudominio.com/api/auth/google/start?flow=<id>")
-        └─ host diferente do server.url → Capacitor abre o navegador do sistema
-Google → /api/auth/google/callback (troca code por token, valida ID token)
-       → marca o flow como pronto e mostra "pode voltar ao app"
-App (que ficou consultando /api/auth/google/flow/<id> a cada 2 s)
-       → recebe 200 com o cookie de sessão → recarrega
+  └─ window.open("https://auth.example.com/api/auth/google/start?flow=<id>")
+        └─ host different from server.url → Capacitor opens the system browser
+Google → /api/auth/google/callback (exchanges code for token, validates ID token)
+       → marks the flow as ready and shows "you can return to the app"
+App (which kept polling /api/auth/google/flow/<id> every 2 s)
+       → receives 200 with the session cookie → reloads
 ```
 
-- `/start?flow=ID` guarda `state → {flow, exp: 10 min}` em memória; `/callback`
-  troca `code` por `id_token` no endpoint de token do Google e guarda
-  `flow → {userId, exp: 5 min}`; `/flow/:id` devolve `202` enquanto pendente e
-  `200` (com `Set-Cookie`) quando pronto.
-- O app se identifica com `appendUserAgent: "MeuApp"` no
-  `capacitor.config.json` e escolhe o fluxo por
-  `navigator.userAgent.includes("MeuApp")`.
-- No navegador comum, o botão continua sendo o GIS de sempre.
-- O mapa de chaves/segredos do fluxo é o mesmo do GIS (Web client).
+- `/start?flow=ID` stores `state → {flow, exp: 10 min}` in memory; `/callback`
+  exchanges `code` for `id_token` at Google's token endpoint and stores
+  `flow → {userId, exp: 5 min}`; `/flow/:id` returns `202` while pending and
+  `200` (with `Set-Cookie`) when ready.
+- The app identifies itself with `appendUserAgent: "MyApp"` in
+  `capacitor.config.json` and picks the flow via
+  `navigator.userAgent.includes("MyApp")`.
+- In a regular browser, the button remains the usual GIS.
+- The flow's set of keys/secrets is the same as GIS (Web client).
 
 ---
 
-## 3. Cache, service worker e o famoso "o deploy não chega"
+## 3. Cache, service worker and the famous "the deploy doesn't arrive"
 
-**Sintoma:** você faz deploy, recarrega, e o usuário (às vezes você mesmo)
-continua na versão antiga. O servidor está novo; o navegador não pediu o novo.
+**Symptom:** you deploy, reload, and the user (sometimes you yourself)
+stays on the old version. The server is new; the browser didn't request the new one.
 
-**Causa:** a SPA com service worker (PWA) descobre que existe versão nova por
-`/index.html` e `/sw.js`. Se esses arquivos caem no cache padrão de 1 hora
-(`public, max-age=3600`), o SW antigo continua servindo o bundle antigo. O
-mesmo vale para `registerSW.js`, `workbox-*.js` e `manifest.webmanifest`.
+**Cause:** the SPA with a service worker (PWA) discovers that a new version exists via
+`/index.html` and `/sw.js`. If those files fall into the default 1-hour cache
+(`public, max-age=3600`), the old SW keeps serving the old bundle. The
+same goes for `registerSW.js`, `workbox-*.js` and `manifest.webmanifest`.
 
-**Regra de cabeçalhos para SPA:**
+**Header rule for SPAs:**
 
-| arquivo | Cache-Control |
+| file | Cache-Control |
 |---|---|
-| `index.html` e fallback de rota (SPA) | `no-store` |
+| `index.html` and route fallback (SPA) | `no-store` |
 | `sw.js`, `registerSW.js`, `workbox-*`, `manifest.webmanifest` | `no-cache, no-store, must-revalidate` |
-| `/assets/*` (nome com hash do Vite) | `public, max-age=31536000, immutable` |
-| demais arquivos públicos | `public, max-age=3600` |
+| `/assets/*` (Vite hashed name) | `public, max-age=31536000, immutable` |
+| other public files | `public, max-age=3600` |
 
 ```ts
 const nome = file.split("/").pop() ?? "";
@@ -207,8 +207,8 @@ const cache = ehSw
       : "public, max-age=3600";
 ```
 
-**Validar deploy com SW (faça sempre ao testar):** antes de recarregar, tire o
-SW e os caches do caminho:
+**Validate a deploy with SW (always do this when testing):** before reloading, clear the
+SW and caches out of the way:
 
 ```js
 const rs = await navigator.serviceWorker.getRegistrations();
@@ -218,261 +218,261 @@ for (const k of ks) await caches.delete(k);
 location.reload();
 ```
 
-- O cache HTTP do `/api/*` deve ser `no-store` por padrão (dados mudam).
-- Um SW que faz cache de API dá dor de cabeça; prefira cache só de assets com
-  hash ou network-first.
+- The HTTP cache for `/api/*` should be `no-store` by default (data changes).
+- A SW that caches the API is a headache; prefer caching only assets with
+  hashes or network-first.
 
 ---
 
-## 4. App Android (Capacitor) apontando para o servidor próprio
+## 4. Android app (Capacitor) pointing at your own server
 
-- `server.url` = `https://seu-dominio` direto. Assim o WebView carrega o app
-  como navegador: mesma origem para `/api`, cookie `httpOnly` persiste entre
-  aberturas, sem CORS.
-- O app **não** tem `localhost` nem `file://`: tudo que o app faz precisa
-  existir no servidor (inclusive login).
-- `appendUserAgent` no `capacitor.config.json` é a forma mais barata de o app
-  se reconhecer (`MeuApp`) e trocar comportamento (ex.: fluxo Google).
-- O login próprio (senha/passkey) funciona dentro do WebView; só o Google
-  exige o navegador do sistema (seção 2.3).
-- Build com a mesma variável que o resto usa no modo próprio
-  (`VITE_DATA_MODE=http pnpm build`) e bump de `versionCode`/`versionName` a
-  cada APK; o caminho do debug fica em
+- `server.url` = `https://your-domain` directly. That way the WebView loads the app
+  like a browser: same origin for `/api`, `httpOnly` cookie persists between
+  openings, no CORS.
+- The app **has no** `localhost` or `file://`: everything the app does needs to
+  exist on the server (including login).
+- `appendUserAgent` in `capacitor.config.json` is the cheapest way for the app to
+  recognize itself (`MyApp`) and switch behavior (e.g. Google flow).
+- Own login (password/passkey) works inside the WebView; only Google
+  requires the system browser (section 2.3).
+- Build with the same variable the rest of the app uses in own mode
+  (`VITE_DATA_MODE=http pnpm build`) and bump `versionCode`/`versionName` on
+  every APK; the debug path is
   `apps/mobile/android/app/build/outputs/apk/debug/`.
 
 ---
 
-## 5. Banco e dados
+## 5. Database and data
 
-- **Postgres e Redis nativos no Termux** (fora do container). Dentro do proot,
-  `initdb` falha com "wrong ownership" — visão de dono emulado não bate com o
-  uid do `postgres`. O kit já configura um banco e um usuário por projeto.
-- **Suba o VPS pelo app Termux**, nunca por `adb shell run-as`: processo nascido
-  em `runas_app` trava o `initdb` para sempre (sem erro, sem CPU).
-- Migração de outro provedor: **arquive tudo antes** (ex.: dump integral do
-  Firestore em uma tabela `legacy_docs`), importe só o que falta e **não
-  destrua a origem** enquanto a migração não completar um ciclo. O dump serviu
-  depois para backfill (fotos de perfil, documentos antigos).
-- Evolução de schema: migração idempotente rodada no deploy; jamais altere
-  tabela na mão direto no aparelho sem registrar em SQL no repositório.
-- Dinheiro em **centavos inteiros** no banco/domínio e formatação só na tela;
-  floats acumulam erro e quebram testes de saldo.
+- **Postgres and Redis native in Termux** (outside the container). Inside proot,
+  `initdb` fails with "wrong ownership" — the emulated owner view doesn't match the
+  `postgres` uid. The kit already sets up one database and one user per project.
+- **Start the VPS through the Termux app**, never through `adb shell run-as`: a process born
+  in `runas_app` hangs `initdb` forever (no error, no CPU).
+- Migration from another provider: **archive everything first** (e.g. full dump of
+  Firestore into a `legacy_docs` table), import only what's missing and **don't
+  destroy the source** until the migration has completed a cycle. The dump was useful
+  later for backfill (profile photos, old documents).
+- Schema evolution: idempotent migration run on deploy; never alter a
+  table by hand directly on the phone without recording it in SQL in the repository.
+- Money in **integer cents** in the database/domain and formatting only on the screen;
+  floats accumulate error and break balance tests.
 
 ---
 
-## 6. Agente de IA dentro do app
+## 6. AI agent inside the app
 
-O desenho que funcionou e por que cada peça está onde está.
+The design that worked and why each piece is where it is.
 
-### 6.1 Modelo no servidor, ferramentas no cliente
+### 6.1 Model on the server, tools on the client
 
-- O app nunca vê a chave da IA: fala com `/api/eden`, que autentica (cookie),
-  valida o pedido, controla o gasto mensal e chama o provedor.
-- As **ferramentas rodam no cliente**, contra o estado local (store do app).
-  Vantagens: dados não saem do aparelho, funcionam com login do usuário, e o
-  servidor não guarda cópia do estado financeiro. Custo: o laço é uma ida e
-  volta por rodada de ferramenta e o servidor não faz cache de estado.
-- **Nunca confie no cliente para parâmetros caros**: modelo, teto de tokens,
-  esforço e `cache_control` são fixados/reconstruídos no servidor. O servidor
-  também valida tamanho do corpo, nº de mensagens (ex.: 80), nº de ferramentas
-  (40) e tamanho da instrução (20 mil caracteres) antes de chamar o provedor.
-- Resultado de ferramenta volta pro modelo como `tool_result` com JSON; o
-  bloco `thinking` devolvido pelo provedor precisa voltar **igual** na rodada
-  seguinte (assinatura).
+- The app never sees the AI key: it talks to `/api/eden`, which authenticates (cookie),
+  validates the request, controls monthly spend and calls the provider.
+- **Tools run on the client**, against local state (the app's store).
+  Advantages: data doesn't leave the phone, works with the user's login, and the
+  server doesn't keep a copy of the financial state. Cost: the loop is a round
+  trip per tool round and the server doesn't cache state.
+- **Never trust the client for expensive parameters**: model, token ceiling,
+  effort and `cache_control` are pinned/rebuilt on the server. The server
+  also validates body size, number of messages (e.g. 80), number of tools
+  (40) and instruction size (20 thousand characters) before calling the provider.
+- A tool result goes back to the model as `tool_result` with JSON; the
+  `thinking` block returned by the provider must come back **unchanged** in the
+  next round (signature).
 
-### 6.2 Orçamento de IA: reserve → settle
+### 6.2 AI budget: reserve → settle
 
-1. Antes de chamar: `reserve(mês, custoMáximoEstimado, limiteMensal)`; se não
-   couber, 429 `limite_mensal`.
-2. Depois: `settle(mês, reservado, custoReal)` com o `usage` devolvido.
-3. Erro com status do provedor não é cobrado; queda no meio do caminho conta a
-   reserva inteira.
-4. Limite por minuto (token bucket) além do limite mensal.
+1. Before calling: `reserve(month, estimatedMaxCost, monthlyLimit)`; if it doesn't
+   fit, 429 `limite_mensal`.
+2. After: `settle(month, reserved, actualCost)` with the returned `usage`.
+3. An error with the provider's status isn't charged; a drop midway charges the
+   whole reservation.
+4. Per-minute limit (token bucket) in addition to the monthly limit.
 
-Isso impede dois pedidos simultâneos de estourarem o teto e dá visibilidade
+This prevents two simultaneous requests from blowing the ceiling and gives visibility
 (`/api/eden/uso`).
 
-### 6.3 Cache de prompt: 3 breakpoints, nesta ordem
+### 6.3 Prompt cache: 3 breakpoints, in this order
 
-O provedor cobra ~10% para ler do cache e ~125% para escrever (TTL ~5 min).
-O prefixo cacheado é **ferramentas → instrução → mensagens**. Maximize o
-prefixo que não muda:
+The provider charges ~10% to read from cache and ~125% to write (TTL ~5 min).
+The cached prefix is **tools → instruction → messages**. Maximize the
+prefix that doesn't change:
 
 ```ts
-// 1) fim das ferramentas
+// 1) end of the tools
 tools: tools.map((t, i) =>
   i === tools.length - 1 ? { ...t, cache_control: { type: "ephemeral" } } : t,
 ),
-// 2) instrução (bloco único ou último bloco do system)
+// 2) instruction (single block or last block of system)
 system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
-// 3) topo automático: marca o último bloco de mensagem
+// 3) automatic top: marks the last message block
 cache_control: { type: "ephemeral" },
 ```
 
-- **Instrução estável primeiro, contexto mutável por último**: data de hoje,
-  nomes, categorias e caixinhas ficam no fim do texto do system. Se tudo vem
-  junto do começo, qualquer mudança (uma categoria nova) invalida as regras
-  também.
-- A ordem dos `tools` e das mensagens precisa ser determinística, senão o cache
-  erra o prefixo na primeira diferença.
-- Cada rodada do laço de ferramentas lê do cache a rodada anterior; o que muda
-  é só o `tool_result` novo.
+- **Stable instruction first, mutable context last**: today's date,
+  names, categories and accounts go at the end of the system text. If everything comes
+  together from the start, any change (a new category) invalidates the rules
+  too.
+- The order of `tools` and messages must be deterministic, otherwise the cache
+  misses the prefix at the first difference.
+- Each round of the tool loop reads the previous round from cache; what changes
+  is only the new `tool_result`.
 
-### 6.4 Gestão de contexto
+### 6.4 Context management
 
-- O histórico não vai inteiro pro modelo. Orçamento exemplo: **~24 mil
-  caracteres e 24 mensagens** (o servidor recusa >80; a API tem janela).
-- Histórico antigo: cada chamada de ferramenta vira um resumo curto (listas
-  com até 5 itens, textos com até 160 chars, **descarte campos duplicados**
-  como `*Centavos` quando já há o valor formatado).
-- O que sai do orçamento vira uma linha resumida por turno:
-  `- pergunta → começo da resposta (ferramentas usadas)`. Guardar só a
-  pergunta faz o modelo esquecer o que já respondeu.
-- Sempre comece a lista por `user`, junte mensagens do mesmo papel e remova
-  `assistant` do início — a API exige alternância e início por pessoa.
-- A conversa atual inclui um resumo de turnos antigos; o modelo não precisa
-  ver o JSON inteiro de ontem.
+- History doesn't go whole to the model. Example budget: **~24 thousand
+  characters and 24 messages** (the server refuses >80; the API has a window).
+- Old history: each tool call becomes a short summary (lists
+  with up to 5 items, texts up to 160 chars, **drop duplicate fields**
+  like `*Centavos` when the formatted value already exists).
+- What falls out of the budget becomes a one-line summary per turn:
+  `- question → start of the response (tools used)`. Keeping only the
+  question makes the model forget what it already answered.
+- Always start the list with `user`, merge messages from the same role and remove
+  `assistant` from the start — the API requires alternation and starting with a person.
+- The current conversation includes a summary of old turns; the model doesn't need
+  to see yesterday's whole JSON.
 
-### 6.5 Laço de ferramentas: paralelo no que é leitura
+### 6.5 Tool loop: parallel for reads
 
-- Classifique ferramentas em **leitura** (`consultar_*`, `resumo_*`) e
-  **escrita** (`adicionar_*`, `editar_*`, `excluir_*`).
-- Leituras independentes da mesma rodada rodam com `Promise.all`; escritas
-  rodam em ordem, uma de cada vez. Preserve o **índice original** dos
-  `tool_result` (a API casa por `tool_use_id`; a ordem da resposta importa).
-- Meça `durationMs` por ferramenta e mostre na UI — o usuário vê que “1 etapa”
-  levou 0,4 s; e você descobre qual ferramenta está lenta.
-- Ferramenta que falha **retornando** `{ erro }`/`{ sucesso: false }` também é
-  falha na UI. Não confie só em exceção (`status === "error"`).
-- Máximo de rodadas (ex.: 8) para o laço não virar loop infinito; se cortar
-  por teto de tokens com `tool_use` no meio, **não execute** a ferramenta
-  (argumentos incompletos).
+- Classify tools as **read** (`consultar_*`, `resumo_*`) and
+  **write** (`adicionar_*`, `editar_*`, `excluir_*`).
+- Independent reads in the same round run with `Promise.all`; writes
+  run in order, one at a time. Preserve the **original index** of the
+  `tool_result` (the API matches by `tool_use_id`; the response order matters).
+- Measure `durationMs` per tool and show it in the UI — the user sees that "1 step"
+  took 0.4 s; and you find out which tool is slow.
+- A tool that fails **by returning** `{ erro }`/`{ sucesso: false }` is also a
+  failure in the UI. Don't rely only on exceptions (`status === "error"`).
+- Maximum rounds (e.g. 8) so the loop doesn't become an infinite loop; if cut
+  by the token ceiling with a `tool_use` in the middle, **don't execute** the tool
+  (incomplete arguments).
 
-### 6.6 Streaming e resiliência
+### 6.6 Streaming and resilience
 
-- Servidor: um modo streaming (SSE) e um modo JSON. O evento `done` carrega o
-  mesmo corpo do modo JSON (para o laço continuar igual); o cliente lê `delta`
-  para mostrar o texto sendo escrito e `done` para a mensagem final.
-- Cliente: **repita** a rodada em falha temporária — erro de rede, 5xx ou
-  stream que fecha sem `done`. Repetir é seguro porque ferramentas só rodam
-  depois do `done`.
-- **Não repita** 4xx (401/429/400) nem quando o usuário abortou. Durante a
-  espera, escute o `AbortSignal` para o “Parar” não ficar preso no timer.
-- Antes de repetir, limpe o rascunho de texto da tela (`onTextReset`) para o
-  texto parcial da tentativa que caiu não se misturar ao da que deu certo.
-- Parar: `AbortController` atravessando o fetch; guarde o parcial já escrito
-  (com reticência se cortou no meio da palavra) em vez de descartar.
-- O servidor limita o tempo por chamada (ex.: 100 s) e registra uso/custo em
-  log JSON (`severity`, `event`, `uid`, `usd`).
+- Server: a streaming mode (SSE) and a JSON mode. The `done` event carries the
+  same body as JSON mode (so the loop continues the same way); the client reads `delta`
+  to show the text being written and `done` for the final message.
+- Client: **retry** the round on a temporary failure — network error, 5xx or
+  stream that closes without `done`. Retrying is safe because tools only run
+  after `done`.
+- **Don't retry** 4xx (401/429/400) nor when the user aborted. While
+  waiting, listen to the `AbortSignal` so "Stop" doesn't get stuck in the timer.
+- Before retrying, clear the text draft on screen (`onTextReset`) so the
+  partial text from the failed attempt doesn't mix with the successful one.
+- Stop: `AbortController` across the fetch; keep the partial text already written
+  (with an ellipsis if cut mid-word) instead of discarding it.
+- The server limits time per call (e.g. 100 s) and logs usage/cost in
+  JSON (`severity`, `event`, `uid`, `usd`).
 
-### 6.7 Ação destrutiva: peça confirmação de verdade
+### 6.7 Destructive action: ask for real confirmation
 
-- Tenha uma ferramenta `solicitar_exclusao_*` que **não exclui**: cria um
-  pedido de aprovação com o item já resolvido; a tela mostra um cartão com os
-  dados e só o clique da pessoa executa a exclusão.
-- A instrução do modelo precisa dizer **quando** usar a ferramenta com
-  confirmação e quando pode excluir direto — senão ele nunca usa. Ex.:
-  > Se a pessoa pediu para excluir algo que você localizou por busca, ou há
-  > mais de um parecido, use `solicitar_exclusao_lancamento`; se ela apontou o
-  > item com clareza, use `excluir_lancamento`.
-- Nunca instrua “nunca diga que a exclusão falhou”; instrua “se falhar,
-  explique o motivo e o próximo passo”.
-- Na UI, o cartão de confirmação mostra descrição, valor com sinal, data,
-  categoria e pagador; botões com hierarquia (Cancelar discreto × Excluir em
-  destaque) e um desfecho depois de resolvido.
+- Have a `solicitar_exclusao_*` tool that **doesn't delete**: it creates an
+  approval request with the item already resolved; the screen shows a card with the
+  data and only the person's click executes the deletion.
+- The model instruction needs to say **when** to use the confirmation tool
+  and when it can delete directly — otherwise it never uses it. E.g.:
+  > If the person asked to delete something you found by search, or there is
+  > more than one similar item, use `solicitar_exclusao_lancamento`; if they pointed to the
+  > item clearly, use `excluir_lancamento`.
+- Never instruct "never say the deletion failed"; instruct "if it fails,
+  explain the reason and the next step".
+- In the UI, the confirmation card shows description, signed amount, date,
+  category and payer; buttons with hierarchy (discreet Cancel × highlighted Delete)
+  and an outcome once resolved.
 
 ---
 
-## 7. Operação, backup e diagnóstico
+## 7. Operations, backup and diagnostics
 
-- **restic** no Drive (`RESTIC_REPOSITORY`): dedup + retenção 7/4/6. No
-  Android, `restic backup` sai com **código 3** (xattr negado) mesmo salvando —
-  trate como sucesso. `--no-xattrs` não existe no restic 0.20 do Termux.
-  `prune` só aos domingos.
-- **rclone com `client_id` próprio** (OAuth Desktop → publicar app): o
-  client_id compartilhado do rclone está com prazo, e o token expira em 7 dias
-  se o app não estiver publicado.
-- **Cópia de recuperação fora do repositório** (`BACKUP_RECOVERY_REMOTE`):
-  senha do restic + `COMO-RESTAURAR.txt`. Aparelho perdido sem isso = backup
-  ilegível. O `doctor` acusa se o último snapshot passar de 48 h.
-- Logs do app em **JSON por linha** (`severity`, `event`, ...): dá para
-  filtrar com `vpsctl logs <nome> | grep evento`; nunca logue chave nem dado
-  sensível.
+- **restic** on Drive (`RESTIC_REPOSITORY`): dedup + 7/4/6 retention. On
+  Android, `restic backup` exits with **code 3** (xattr denied) even while saving —
+  treat it as success. `--no-xattrs` doesn't exist in Termux's restic 0.20.
+  `prune` only on Sundays.
+- **rclone with your own `client_id`** (OAuth Desktop → publish app): rclone's
+  shared client_id is on borrowed time, and the token expires in 7 days
+  if the app isn't published.
+- **Recovery copy outside the repository** (`BACKUP_RECOVERY_REMOTE`):
+  restic password + `COMO-RESTAURAR.txt`. A lost phone without this = unreadable
+  backup. `doctor` flags if the last snapshot is older than 48 h.
+- App logs as **JSON per line** (`severity`, `event`, ...): you can
+  filter with `vpsctl logs <name> | grep evento`; never log a key or sensitive
+  data.
 - `doctor` + `curl /__vps/health` + `curl /` + `curl /api/health` +
-  `vpsctl backup status` antes de dizer que acabou.
-- `vpsctl ls` mostra o estado real (portas, domínios, RAM/disco) — não invente
-  porta nem suponha que o app está de pé.
+  `vpsctl backup status` before saying you're done.
+- `vpsctl ls` shows the real state (ports, domains, RAM/disk) — don't invent a
+  port or assume the app is up.
 
 ---
 
-## 8. Verificação que pega o que “parece ok”
+## 8. Verification that catches what "looks ok"
 
-- **Meça, não ache.** Em vez de “o contraste parece bom”, um teste de contraste
-  WCAG nas duas paletas (claro/escuro): tokens `-ink` (texto sobre `soft`),
-  `-on` (texto sobre pastel sólido, fixo nos dois temas), `link` separado de
-  `action`. O tema escuro exige separar esses papéis, senão um quebra o outro.
-- **Área de toque e overflow:** teste a 390 px (ex.: iframe da mesma origem de
-  390×844 injetado na página) e procure `scrollWidth > clientWidth`; resolva o
-  layout, não esconda o overflow.
-- **Acessibilidade estrutural:** um `h1` por tela, botão/link com nome,
-  `input` com rótulo, `img` com `alt`, e um atalho “pular para o conteúdo”
-  (em app que navega por `#hash`, não mude o hash — mova o foco).
-- **Service worker:** desregistrar + limpar caches antes de validar deploy
-  (ver seção 3).
-- **SSE:** teste de integração com `ReadableStream` falso (deltas, `done`,
-  stream truncado, erro no meio) e verifique o reset de rascunho.
-- **Ferramentas:** teste cada uma com `createMemoryStore` e um cenário mínimo
-  de `LedgerData`; verifique o estado resultado, não o formato do texto.
-- **Janela minimizada:** screenshot do navegador automatizado falha; use
-  `open -a` para restaurar ou meça o DOM/injete iframe. Não tome ausência de
-  screenshot como verificação.
-- **Logs do servidor em teste:** `vpsctl logs <nome>` antes de supor.
-
----
-
-## 9. Checklist para o próximo projeto
-
-1. `vpsctl new <nome> --tipo node` (ou python) → banco e porta alocados.
-2. App escuta em `127.0.0.1:$PORT`; `/api/health` responde `{ ok: true }`.
-3. Segredos em `/srv/secrets.env` (chmod 600), nunca em `app.env`.
-4. SPA + API na mesma origem: fallback de rota, MIME explícito e
-   **Cache-Control correto** (HTML/SW `no-store`, assets com hash imutáveis).
-5. Sessão: cookie `httpOnly`/`SameSite=Lax`; senha com `scrypt`; passkey
-   opcional; provedor externo só como identidade (JWKS + issuer + audience).
-6. Login Google: Web client (não Desktop) + origens JS autorizadas; no app
-   Android, fluxo pelo navegador do sistema com `EXTRA_HOSTS` + polling.
-7. Streaming: SSE com `flush_interval -1` no Caddy (já vem), headers
-   `no-cache, no-transform`, `X-Accel-Buffering: no`, evento `error` dentro do
-   200 e ping a cada ~25 s.
-8. IA (se houver): chave só no servidor; valide corpo/limites; reserve→settle o
-   custo; cache com 3 breakpoints (ferramentas → instrução → topo); instrução
-   estável antes do contexto mutável; histórico com orçamento e resumo.
-9. Ferramentas: leitura em paralelo, escrita em ordem; duração; falha por
-   resultado; confirmação para exclusão.
-10. Resiliência: retry só para falha temporária (rede/5xx/stream sem `done`); nunca
-    4xx nem aborto; limpe o rascunho antes de repetir.
-11. `vpsctl expose <nome> <sub>.<dominio>` → HTTPS válido; `vpsctl doctor`.
-12. Backup: `vpsctl backup status`; confirme snapshot recente; copie a
-    recuperação para fora do repo.
-13. Verifique com SW limpo (seção 3) e meça em 390 px e nos dois temas.
+- **Measure, don't guess.** Instead of "the contrast looks good", a WCAG contrast
+  test on both palettes (light/dark): `-ink` tokens (text over `soft`),
+  `-on` (text over solid pastel, fixed in both themes), `link` separate from
+  `action`. The dark theme requires separating those roles, otherwise one breaks the other.
+- **Touch area and overflow:** test at 390 px (e.g. a same-origin iframe of
+  390×844 injected into the page) and look for `scrollWidth > clientWidth`; fix the
+  layout, don't hide the overflow.
+- **Structural accessibility:** one `h1` per screen, button/link with a name,
+  `input` with a label, `img` with `alt`, and a "skip to content" shortcut
+  (in an app that navigates by `#hash`, don't change the hash — move focus).
+- **Service worker:** unregister + clear caches before validating a deploy
+  (see section 3).
+- **SSE:** integration test with a fake `ReadableStream` (deltas, `done`,
+  truncated stream, mid-stream error) and check the draft reset.
+- **Tools:** test each one with `createMemoryStore` and a minimal
+  `LedgerData` scenario; check the resulting state, not the text format.
+- **Minimized window:** screenshot from an automated browser fails; use
+  `open -a` to restore or measure the DOM/inject an iframe. Don't take the absence of a
+  screenshot as verification.
+- **Server logs in testing:** `vpsctl logs <name>` before assuming.
 
 ---
 
-## 10. Sintoma → causa provável → correção
+## 9. Checklist for the next project
 
-| sintoma | causa provável | correção |
+1. `vpsctl new <name> --tipo node` (or python) → database and port allocated.
+2. App listens on `127.0.0.1:$PORT`; `/api/health` responds `{ ok: true }`.
+3. Secrets in `/srv/secrets.env` (chmod 600), never in `app.env`.
+4. SPA + API on the same origin: route fallback, explicit MIME and
+   **correct Cache-Control** (HTML/SW `no-store`, hashed assets immutable).
+5. Session: `httpOnly`/`SameSite=Lax` cookie; password with `scrypt`; passkey
+   optional; external provider only as identity (JWKS + issuer + audience).
+6. Google login: Web client (not Desktop) + authorized JS origins; in the
+   Android app, flow through the system browser with `EXTRA_HOSTS` + polling.
+7. Streaming: SSE with `flush_interval -1` in Caddy (already included), headers
+   `no-cache, no-transform`, `X-Accel-Buffering: no`, `error` event inside the
+   200 and a ping every ~25 s.
+8. AI (if any): key only on the server; validate body/limits; reserve→settle the
+   cost; cache with 3 breakpoints (tools → instruction → top); stable instruction
+   before mutable context; history with budget and summary.
+9. Tools: parallel reads, ordered writes; duration; failure by result;
+   confirmation for deletion.
+10. Resilience: retry only for temporary failures (network/5xx/stream without `done`); never
+    4xx nor abort; clear the draft before retrying.
+11. `vpsctl expose <name> <sub>.<domain>` → valid HTTPS; `vpsctl doctor`.
+12. Backup: `vpsctl backup status`; confirm a recent snapshot; copy the
+    recovery outside the repo.
+13. Verify with a clean SW (section 3) and measure at 390 px and in both themes.
+
+---
+
+## 10. Symptom → probable cause → fix
+
+| symptom | probable cause | fix |
 |---|---|---|
-| deploy novo não aparece no celular | SW/HTML guardados com `max-age=3600` | HTML/SW/manifest `no-store`; desregistrar SW ao testar |
-| stream aparece só no fim (ou nada) | proxy sem flush / resposta sem `text/event-stream` | Caddy `flush_interval -1` (kit já tem); `Content-Type` e headers certos |
-| SSH/API local funciona, público dá 403 | Caddy guard `remote_ip` (só localhost/tailnet) | use o domínio via túnel/Caddy; para host extra use `EXTRA_HOSTS` |
-| login Google não abre no app Android | Google bloqueia WebView / host igual não sai do WebView | `auth.<dominio>` em `EXTRA_HOSTS` + `window.open` + polling |
-| foto do Google não aparece | só gravada no primeiro login | renovar `photo_url`/`name` do `id_token` a cada login |
-| `initdb` trava (0% CPU) | processo nascido em `runas_app` (adb) | suba pelo app Termux; `cat /proc/self/attr/current` |
-| `initdb` falha "wrong ownership" | Postgres dentro do proot | Postgres/Redis nativos no Termux (kit já faz) |
-| backup "falhou" mas snapshot existe | restic sai com código 3 (xattr) | tratar 3 como sucesso; sem `--no-xattrs` |
-| token do Drive expira em 7 dias | app OAuth em testes / client_id do rclone | cliente próprio + **Publicar app** |
-| `pedido` 400 no agente | histórico > 80 mensagens ou formato inválido | orçamento de contexto no cliente; validar no servidor |
-| agente lento em pergunta com 2 consultas | ferramentas em série | leituras independentes com `Promise.all` |
-| agente “esquece” o que respondeu antes | resumo antigo só guarda perguntas | resumo com pergunta → resposta → ferramentas |
-| agente insiste em não pedir confirmação | instrução não menciona a ferramenta de aprovação | regra explícita de quando usar `solicitar_exclusao_*` |
-| `vpsctl doctor` aponta backup velho | rotina parada / snapshot > 48 h | `vpsctl backup status`, `vpsctl logs …` |
+| new deploy doesn't show up on the phone | SW/HTML cached with `max-age=3600` | HTML/SW/manifest `no-store`; unregister SW when testing |
+| stream only appears at the end (or nothing) | proxy without flush / response without `text/event-stream` | Caddy `flush_interval -1` (kit already has it); correct `Content-Type` and headers |
+| local SSH/API works, public gives 403 | Caddy `remote_ip` guard (localhost/tailnet only) | use the domain via tunnel/Caddy; for an extra host use `EXTRA_HOSTS` |
+| Google login doesn't open in the Android app | Google blocks WebView / same host doesn't leave the WebView | `auth.<domain>` in `EXTRA_HOSTS` + `window.open` + polling |
+| Google photo doesn't show up | only saved on the first login | refresh `photo_url`/`name` from the `id_token` on every login |
+| `initdb` hangs (0% CPU) | process born in `runas_app` (adb) | start through the Termux app; `cat /proc/self/attr/current` |
+| `initdb` fails "wrong ownership" | Postgres inside proot | Postgres/Redis native in Termux (kit already does it) |
+| backup "failed" but snapshot exists | restic exits with code 3 (xattr) | treat 3 as success; no `--no-xattrs` |
+| Drive token expires in 7 days | OAuth app in testing / rclone client_id | own client + **Publish app** |
+| `pedido` 400 in the agent | history > 80 messages or invalid format | context budget on the client; validate on the server |
+| agent slow on a question with 2 queries | tools in series | independent reads with `Promise.all` |
+| agent "forgets" what it answered before | old summary only keeps questions | summary with question → response → tools |
+| agent insists on not asking for confirmation | instruction doesn't mention the approval tool | explicit rule for when to use `solicitar_exclusao_*` |
+| `vpsctl doctor` flags an old backup | routine stopped / snapshot > 48 h | `vpsctl backup status`, `vpsctl logs …` |
