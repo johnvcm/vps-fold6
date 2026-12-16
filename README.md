@@ -394,6 +394,44 @@ vpsctl panel stop      # turns it off (the runner no longer starts it on its own
   `vpsctl expose` and expose `/api/health`: the contract for project creators
   is in `docs/AGENTS.md` ("Making the project show up correctly in the OLED dashboard").
 
+#### Keeping the dashboard visible while Termux keeps all 8 cores
+
+Android runs the focused app on the `top-app` cpuset (all 8 cores) and limits
+other apps to the `moderate` cpuset (2 cores). Opening the dashboard in the
+browser moves focus to the browser, so the server drops to 2 cores while you
+look at it. Two local alternatives keep Termux focused:
+
+- **Terminal UI:** `vpsctl panel tui` draws the same dashboard (same
+  `stats.json`) inside the Termux terminal, with narrow (cover screen) and
+  wide (unfolded) layouts chosen from the terminal size. Keys: `q`/`Ctrl+C`
+  quit, `r` refresh. Without a TTY (for example over SSH) it prints a single
+  frame; force that with `--once`.
+- **Overlay app:** `android/panel-overlay/` is a small WebView APK
+  (`net.mntlabs.paneloverlay`) that draws the web dashboard in a non-focusable
+  `TYPE_APPLICATION_OVERLAY` window with `FLAG_KEEP_SCREEN_ON`, so touches fall
+  through to Termux and it stays the focused app. It dismisses the page's
+  tap-to-start intro and fullscreen button and provides a wake-lock shim. A
+  foreground notification has a **Stop panel** action. See
+  [`android/panel-overlay/README.md`](android/panel-overlay/README.md).
+
+  Build on a computer with the Android SDK and copy the APK to the Fold:
+
+  ```bash
+  android/panel-overlay/build.sh
+  scp -P 8022 android/panel-overlay/dist/panel-overlay.apk u0@fold:~/vps/panel/panel-overlay.apk
+  ```
+
+  Then on the Fold, from Termux:
+
+  ```bash
+  vpsctl panel overlay install   # opens the installer
+  vpsctl panel overlay start
+  vpsctl panel overlay status    # or stop
+  ```
+
+  The first install and the **display over other apps** permission need touch
+  on the device (or `adb install` + `adb shell appops set ...`).
+
 #### Public status page (outside home)
 
 To check the server from anywhere, publish the same dashboard on a tunnel

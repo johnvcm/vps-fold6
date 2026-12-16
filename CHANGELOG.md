@@ -4,6 +4,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) ·
 semantic versioning. Each tag `vX.Y.Z` corresponds to a state that ran on
 the phone.
 
+## [Unreleased]
+
+### Added
+
+- **`vpsctl panel tui`** (`bin/vps-panel-tui.py`): terminal dashboard fed by
+  the panel collector's `stats.json`, with narrow/wide layouts and a `--once`
+  mode for SSH. Running it inside Termux keeps the app focused on the
+  `top-app` cpuset (all 8 cores).
+- **`vpsctl panel overlay [status|install|start|stop]`** and
+  `android/panel-overlay/`: a minimal WebView APK that draws the web dashboard
+  in a non-focusable, keep-screen-on `TYPE_APPLICATION_OVERLAY` window, with a
+  foreground notification and a **Stop panel** action. Termux stays focused
+  underneath.
+
 ## [1.10.0] — 2026-12-16
 
 ### Changed

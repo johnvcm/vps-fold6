@@ -1189,7 +1189,72 @@ cmd_panel() {
         termux-open-url "$url" >/dev/null 2>&1 || true
       fi
       ;;
-    *) die "usage: vpsctl panel [open|stop|status|publish <domain>|access]  (legacy alias: vpsctl tela ...)" ;;
+    tui)
+      panel_start >/dev/null || die "could not start the panel collector"
+      touch "$STATE_DIR/panel.enabled"
+      for _ in $(seq 1 15); do [ -s "$PANEL_DIR/stats.json" ] && break; sleep 0.3; done
+      local tui="$VPS_HOME/bin/vps-panel-tui.py"
+      [ -f "$tui" ] || die "missing $tui — run install.sh to update the kit"
+      shift
+      exec python3 "$tui" "$@"
+      ;;
+    overlay|sobrepor)
+      local act="${2:-status}" pkg=net.mntlabs.paneloverlay
+      local apk="$VPS_HOME/panel/panel-overlay.apk"
+      [ -f "$apk" ] || apk="$VPS_HOME/android/panel-overlay/dist/panel-overlay.apk"
+      case "$act" in
+        install|instalar|apk)
+          [ -f "$apk" ] || die "overlay APK not found at $VPS_HOME/panel/panel-overlay.apk (build with android/panel-overlay/build.sh and copy it to the Fold)"
+          command -v termux-open >/dev/null 2>&1 || die "termux-open not found (install the Termux:API app)"
+          note "touch the installer and allow 'display over other apps' on the Fold"
+          termux-open "$apk" >/dev/null 2>&1 || true
+          ;;
+        start|on)
+          command -v am >/dev/null 2>&1 || die "am not available — run this on the Fold"
+          local version; version=$(dumpsys package "$pkg" 2>/dev/null | grep -m1 -o 'versionName=[^ ]*' | cut -d= -f2 || true)
+          [ -n "$version" ] || die "overlay app is not installed — run: vpsctl panel overlay install"
+          am start -n "$pkg/.MainActivity" -a "$pkg.action.START" >/dev/null 2>&1 || die "could not send START to $pkg"
+          sleep 1
+          if dumpsys activity services "$pkg" 2>/dev/null | grep -q 'OverlayService'; then
+            ok "overlay active — Termux keeps focus (all 8 cores)"
+          else
+            warn "overlay did not start — open Panel Overlay on the Fold and allow 'display over other apps'"
+            return 1
+          fi
+          ;;
+        stop|off)
+          command -v am >/dev/null 2>&1 || die "am not available — run this on the Fold"
+          am start -n "$pkg/.MainActivity" -a "$pkg.action.STOP" >/dev/null 2>&1 || true
+          sleep 0.5
+          if dumpsys activity services "$pkg" 2>/dev/null | grep -q 'OverlayService'; then
+            warn "overlay may still be running — check the notification"
+          else
+            ok "overlay stopped"
+          fi
+          ;;
+        status|*)
+          hr
+          local version; version=$(dumpsys package "$pkg" 2>/dev/null | grep -m1 -o 'versionName=[^ ]*' | cut -d= -f2 || true)
+          if [ -n "$version" ]; then
+            printf 'app:     installed (v%s)\n' "$version"
+            if dumpsys activity services "$pkg" 2>/dev/null | grep -q 'OverlayService'; then
+              printf 'overlay: running\n'
+            else
+              printf 'overlay: stopped\n'
+            fi
+          else
+            printf 'app:     not installed\n'
+          fi
+          if [ -f "$apk" ]; then
+            printf 'apk:     %s\n' "$apk"
+          else
+            printf 'apk:     not found (build: android/panel-overlay/build.sh)\n'
+          fi
+          hr
+          ;;
+      esac
+      ;;
+    *) die "usage: vpsctl panel [open|tui|stop|status|publish <domain>|access]\n       vpsctl panel overlay [status|install|start|stop]  (legacy alias: vpsctl tela ...)" ;;
   esac
 }
 
@@ -1227,6 +1292,9 @@ ${C_BLD}Operations${C_RESET}
   doctor                  full diagnostics
   backup [now|status|drive|recovery|init]  backup of databases, files and secrets (daily)
   panel [open|stop|status]  local OLED panel: battery, CPU, RAM, services, backup
+  panel tui [--once]      same dashboard as a terminal UI in Termux (keeps all 8 cores)
+  panel overlay [status|install|start|stop]
+                          Android overlay of the web dashboard (Termux keeps focus)
   panel publish <domain> [--new-code] [--code CODE] | off
                           publish the panel on a tunnel hostname (code login)
   panel access            show the public URL and the access code
