@@ -366,9 +366,9 @@ vpsctl tela status     # coletor no ar? URL e hora da última leitura
 vpsctl tela parar      # desliga (o runner não sobe mais sozinho)
 ```
 
-- Endereço local: `http://127.0.0.1:8080/__vps/tela/` (também pelo IP da LAN ou
-  tailnet, na mesma porta). Não é publicado na internet: as rotas `/__vps/*` só
-  existem no `:8080` local.
+- Endereço local: `http://127.0.0.1:8080/__vps/tela/` (também pelo IP da
+  tailnet, na mesma porta; a LAN é bloqueada pelo guard de `remote_ip`). Não é
+  publicado na internet: as rotas `/__vps/*` só existem no `:8080` local.
 - A página usa preto puro (OLED apaga os pixels). Ao tocar em **Acender**, ela
   entra em tela cheia e pede *wake lock* ao navegador para a tela não apagar
   enquanto o painel está aberto. Se a tela cheia cair (o Chrome exige um

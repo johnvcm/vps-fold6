@@ -345,6 +345,8 @@ ts_host() {
 }
 
 ts_ensure() {
+  mkdir -p "$TS_DIR" 2>/dev/null || true
+  chmod 700 "$TS_DIR" 2>/dev/null || true
   ts_ok || { warn "tailscale não instalado — rode: bash install.sh"; return 1; }
   ts_running && return 0
   info "subindo tailscaled (modo userspace, sem root)"
@@ -570,8 +572,6 @@ gen_caddyfile() {
 # O mesmo conjunto é usado nos dois porque o modo sem domínio (Funnel) aponta
 # direto para a porta do projeto, e o modo direto/LAN usa estes caminhos.
 (rotas) {
-	# acesso em JSON no log padrão (caddy-access.log): o painel conta requisições por Host
-	log
 	encode zstd gzip
 
 	# health check local (usado por: vpsctl doctor)
@@ -581,7 +581,8 @@ gen_caddyfile() {
 	}
 
 	# painel OLED local (vpsctl tela): página e stats.json gerados pelo coletor.
-	# Só existe no :8080/:8443 (localhost, LAN e tailnet) — não é rota de domínio.
+	# Só existe no :8080/:8443 de localhost e da tailnet (o guard bloqueia a LAN)
+	# — não é rota de domínio.
 	@tela_redir path /__vps/tela
 	handle @tela_redir {
 		redir * /__vps/tela/ 308
@@ -649,8 +650,8 @@ EOF
         echo "	}"
       fi
 
-      # rota por caminho: LAN (http://ip:8080/app) e acesso direto
-      # (https://dominio:8443/app). Aqui o prefixo É removido pelo Caddy.
+      # rota por caminho: tailnet (http://<host-tailnet>:8080/app) e acesso
+      # direto (https://dominio:8443/app). Aqui o prefixo É removido pelo Caddy.
       if [ -n "$cpath" ]; then
         cat <<EOF
 
@@ -688,15 +689,28 @@ EOF
 	}
 }
 
-# Interno: túnel Cloudflare, Tailscale, LAN (sem TLS, para não expor 443)
+# Interno: túnel Cloudflare e Tailscale (sem TLS, para não expor 443).
+# O guard de remote_ip fica dentro de um route para rodar ANTES de qualquer
+# handle: só localhost e a tailnet (100.64.0.0/10 + ULA do Tailscale) passam;
+# o resto — inclusive quem está na mesma Wi-Fi — recebe 403.
 http://:$EDGE_HTTP_PORT {
-	import rotas
+	log
+	route {
+		@fora not remote_ip 127.0.0.1/32 ::1/128 100.64.0.0/10 fd7a:115c:a1e0::/48
+		respond @fora "acesso restrito: use a tailnet ou o domínio público" 403
+		import rotas
+	}
 }
 
 # Direto pela internet: externo 443 -> 8443 (via port forward/UPnP)
 https://:$EDGE_HTTPS_PORT {
 	$tls_line
-	import rotas
+	log
+	route {
+		@fora not remote_ip 127.0.0.1/32 ::1/128 100.64.0.0/10 fd7a:115c:a1e0::/48
+		respond @fora "acesso restrito: use a tailnet ou o domínio público" 403
+		import rotas
+	}
 }
 EOF
   } > "$out"

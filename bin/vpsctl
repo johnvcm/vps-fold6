@@ -774,6 +774,7 @@ edge_setup() {
     uuid=$(cf tunnel create "$TUNNEL_NAME" 2>&1 | grep -oE '[0-9a-f]{8}-[0-9a-f-]{27}' | head -1)
     [ -n "$uuid" ] || die "não consegui determinar o UUID do túnel"
     cp "$HOME/.cloudflared/$uuid.json" "$EDGE_DIR/credentials.json"
+    chmod 600 "$EDGE_DIR/credentials.json" 2>/dev/null || true
     echo "$uuid" > "$EDGE_DIR/tunnel-id"
     ok "credenciais em $EDGE_DIR/credentials.json"
     start_tunnel
