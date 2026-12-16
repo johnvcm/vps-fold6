@@ -4,6 +4,38 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) ·
 semantic versioning. Each tag `vX.Y.Z` corresponds to a state that ran on
 the phone.
 
+## [1.9.0] — 2026-12-16
+
+### Added
+
+- **Public status dashboard with code login** (`vpsctl tela publicar <domain>`):
+  exposes the OLED dashboard on a tunnel hostname (e.g.
+  `vps-fold.example.com`) for checking the server from outside home.
+  - Single access code (24 chars, generated on the phone, stored in
+    `~/vps/etc/tela.code` 0600; `vpsctl tela acesso` shows URL + code;
+    `--novo-codigo` rotates it; `publicar off` disables the hostname).
+  - Login page + cookie auth in `bin/vps-tela.py`: constant-time code check,
+    HttpOnly/SameSite=Lax/Secure cookie (180 days) whose value is an HMAC of
+    the code (rotating the code invalidates sessions), 8 wrong attempts per
+    10 minutes per IP, security headers, 401 for `/__vps/stats.json` without
+    the cookie.
+  - Server listens only on `127.0.0.1:${TELA_PORT:-8081}`; the Cloudflare
+    Tunnel maps `TELA_DOMAIN` to it (`gen_tunnel_config`), and `publicar`
+    creates the DNS CNAME (`cf tunnel route dns`) and restarts the tunnel.
+    Caddy's `remote_ip` guard and LAN blocking are unchanged.
+  - `TELA_DOMAIN` / `TELA_PORT` in `etc/global.env.example`; README section
+    "Public status page (outside home)".
+
+### Fixed
+
+- **Orphaned `cloudflared` processes on tunnel restart**: the state pid was the
+  proot wrapper, so killing it left the real cloudflared alive with the old
+  config; every restart leaked another connector (18 were running). New
+  `stop_tunnel` kills the wrapper and every cloudflared using the kit config,
+  and `start_tunnel` cleans leftovers before starting a single connector.
+  `vpsctl tela publicar` also warns when the domain is outside the tunnel's
+  Cloudflare zone instead of silently creating `<domain>.<zone>`.
+
 ## [1.8.0] — 2026-12-16
 
 ### Changed

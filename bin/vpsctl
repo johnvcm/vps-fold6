@@ -680,7 +680,7 @@ cmd_expose() {
     else
       warn "could not create the DNS record. Create it manually: CNAME $dominio -> $(cat "$EDGE_DIR/tunnel-id" 2>/dev/null).cfargotunnel.com"
     fi
-    stop_pidfile "$STATE_DIR/cloudflared.pid"; start_tunnel || pronto=0
+    stop_tunnel; start_tunnel || pronto=0
   else
     warn "tunnel not configured yet: run 'vpsctl edge setup'"
     pronto=0
@@ -701,8 +701,8 @@ cmd_edge() {
   case "$sub" in
     setup)  edge_setup "${2:-}" ;;
     up)     start_caddy || true; start_tunnel || true ;;
-    down)   stop_pidfile "$STATE_DIR/cloudflared.pid"; stop_pidfile "$STATE_DIR/caddy.pid"; ok "edge stopped" ;;
-    restart) stop_pidfile "$STATE_DIR/cloudflared.pid"; stop_pidfile "$STATE_DIR/caddy.pid"; start_caddy || true; start_tunnel || true ;;
+    down)   stop_tunnel; stop_pidfile "$STATE_DIR/caddy.pid"; ok "edge stopped" ;;
+    restart) stop_tunnel; stop_pidfile "$STATE_DIR/caddy.pid"; start_caddy || true; start_tunnel || true ;;
     logs)   tail -n 80 -f "$LOG_DIR/caddy.log" "$LOG_DIR/cloudflared.log" 2>/dev/null || true ;;
     tailscale|ts) edge_tailscale ;;
     *)      edge_status ;;
@@ -1049,6 +1049,15 @@ cmd_doctor() {
 
 # ---------------------------------------------------------------- help
 # ---------------------------------------------------------------- tela (OLED panel)
+# Updates or appends a KEY="value" entry in ~/vps/etc/global.env, keeping 600.
+global_set() {
+  local chave=$1 valor=$2 arquivo="$ETC_DIR/global.env"
+  mkdir -p "$ETC_DIR"; touch "$arquivo"
+  { grep -vE "^${chave}=" "$arquivo" 2>/dev/null || true; printf '%s="%s"\n' "$chave" "$valor"; } > "$arquivo.tmp"
+  chmod 600 "$arquivo.tmp" && mv "$arquivo.tmp" "$arquivo"
+}
+
+# ---------------------------------------------------------------- tela (OLED panel)
 cmd_tela() {
   local sub="${1:-abrir}"
   case "$sub" in
@@ -1065,6 +1074,11 @@ cmd_tela() {
         printf 'collector: %s\n' "stopped"
       fi
       printf 'url:      %s\n' "$(tela_url)"
+      if [ -n "${TELA_DOMAIN:-}" ]; then
+        printf 'public:   https://%s/\n' "$TELA_DOMAIN"
+      else
+        printf 'public:   not published (run: vpsctl tela publicar <domain>)\n'
+      fi
       if [ -s "$TELA_DIR/stats.json" ]; then
         printf 'stats:    %s bytes · updated at %s\n' \
           "$(wc -c < "$TELA_DIR/stats.json" | tr -d ' ')" \
@@ -1073,6 +1087,87 @@ cmd_tela() {
         printf 'stats:    no reading yet\n'
       fi
       hr
+      ;;
+    acesso|access)
+      [ -n "${TELA_DOMAIN:-}" ] || die "not published yet — run: vpsctl tela publicar <domain>"
+      [ -s "$ETC_DIR/tela.code" ] || die "no access code yet — run: vpsctl tela publicar $TELA_DOMAIN"
+      hr
+      printf 'url:    https://%s/\n' "$TELA_DOMAIN"
+      printf 'code:   %s\n' "$(cat "$ETC_DIR/tela.code")"
+      printf 'file:   %s (chmod 600)\n' "$ETC_DIR/tela.code"
+      hr
+      ;;
+    publicar|publish)
+      local dominio="${2:-}" gerar_novo=0 codigo_custom=""
+      shift 2 2>/dev/null || true
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --novo-codigo|--new-code) gerar_novo=1 ;;
+          --codigo|--code) shift; codigo_custom="${1:-}" ;;
+        esac
+        shift
+      done
+      if [ "$dominio" = "off" ] || [ "$dominio" = "remover" ] || [ "$dominio" = "remove" ]; then
+        global_set TELA_DOMAIN ""
+        load_global
+        if [ -n "${TUNNEL_TOKEN:-}" ]; then
+          note "tunnel is dashboard-managed: remove the hostname route there"
+        elif [ -f "$EDGE_DIR/credentials.json" ]; then
+          gen_tunnel_config >/dev/null
+          stop_tunnel
+          start_tunnel || true
+        fi
+        ok "public dashboard disabled"
+        return 0
+      fi
+      [ -n "$dominio" ] || die "usage: vpsctl tela publicar <domain> [--novo-codigo] [--codigo CODE] | off"
+      printf '%s' "$dominio" | grep -qE '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$' || die "invalid domain: $dominio (use lowercase, e.g. vps-fold.example.com)"
+      ensure_dirs; mkdir -p "$ETC_DIR"
+      if [ -n "$codigo_custom" ]; then
+        printf '%s\n' "$codigo_custom" > "$ETC_DIR/tela.code"
+      elif [ "$gerar_novo" = 1 ] || [ ! -s "$ETC_DIR/tela.code" ]; then
+        python3 -c 'import secrets; a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; print("-".join("".join(secrets.choice(a) for _ in range(4)) for _ in range(6)))' > "$ETC_DIR/tela.code"
+      fi
+      chmod 600 "$ETC_DIR/tela.code"
+      global_set TELA_DOMAIN "$dominio"
+      global_set TELA_PORT "${TELA_PORT:-8081}"
+      load_global
+      touch "$STATE_DIR/tela.ativo"
+      # restart the collector so the auth server thread starts with the new code
+      tela_stop
+      tela_start || die "panel collector did not start — see $LOG_DIR/tela.log"
+      if [ -n "${TUNNEL_TOKEN:-}" ]; then
+        note "tunnel is in dashboard (token) mode: add a public hostname $dominio -> http://127.0.0.1:${TELA_PORT:-8081}"
+      elif [ -f "$EDGE_DIR/credentials.json" ]; then
+        gen_tunnel_config >/dev/null
+        local saida_dns
+        saida_dns=$(cf tunnel route dns "$TUNNEL_NAME" "$dominio" 2>&1 || true)
+        if printf '%s' "$saida_dns" | grep -qF "$dominio."; then
+          warn "$dominio is outside the tunnel's Cloudflare zone — cloudflared created a different record. Use a subdomain of your zone."
+        elif printf '%s' "$saida_dns" | grep -qiE "Added CNAME|Created CNAME|already configured|route to this tunnel"; then
+          ok "DNS CNAME configured for $dominio"
+        else
+          warn "could not confirm the DNS CNAME — create $dominio -> $(cat "$EDGE_DIR/tunnel-id" 2>/dev/null || echo '<tunnel-id>').cfargotunnel.com"
+        fi
+        stop_tunnel
+        start_tunnel || warn "tunnel did not restart — see $LOG_DIR/cloudflared.log"
+      else
+        warn "no tunnel configured yet (run: vpsctl edge setup --local)"
+      fi
+      ok "public dashboard: https://$dominio/"
+      note "access code: $(cat "$ETC_DIR/tela.code")  (saved in $ETC_DIR/tela.code, chmod 600; show again: vpsctl tela acesso)"
+      note "enter the code once per browser; the session cookie lasts 180 days"
+      local code=000
+      for _ in $(seq 1 15); do
+        code=$(curl -s -m 4 -o /dev/null -w '%{http_code}' "https://$dominio/" 2>/dev/null || echo 000)
+        [ "$code" = "200" ] && break
+        sleep 1
+      done
+      if [ "$code" = "200" ]; then
+        ok "verified: https://$dominio/ -> 200 (login page)"
+      else
+        note "DNS/route may take a moment — test with: curl -I https://$dominio/"
+      fi
       ;;
     abrir|start|on)
       tela_start || die "could not start the panel collector"
@@ -1088,7 +1183,7 @@ cmd_tela() {
         termux-open-url "$url" >/dev/null 2>&1 || true
       fi
       ;;
-    *) die "usage: vpsctl tela [abrir|parar|status]" ;;
+    *) die "usage: vpsctl tela [abrir|parar|status|publicar <domain>|acesso]" ;;
   esac
 }
 
@@ -1126,6 +1221,9 @@ ${C_BLD}Operations${C_RESET}
   doctor                  full diagnostics
   backup [agora|status|drive]  backup of databases, files and secrets (daily)
   tela [abrir|parar|status]  local OLED panel: battery, CPU, RAM, services, backup
+  tela publicar <domain> [--novo-codigo] [--codigo CODE] | off
+                          publish the panel on a tunnel hostname (code login)
+  tela acesso             show the public URL and the access code
   init                    prepare layout
 
 ${C_BLD}Examples${C_RESET}
