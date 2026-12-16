@@ -984,7 +984,17 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header(chave, valor)
         self.end_headers()
 
-    def _arquivo(self, nome: str, tipo_padrao: str | None = None) -> None:
+    def _cookie(self, codigo: str, max_age: int = COOKIE_MAX_AGE) -> str:
+        cookie = (
+            f"{COOKIE_NAME}={token_sessao(codigo)}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
+        )
+        if self._https():
+            cookie += "; Secure"
+        return cookie
+
+    def _arquivo(
+        self, nome: str, tipo_padrao: str | None = None, renovar_cookie: bool = False
+    ) -> None:
         base = TELA_DIR.resolve()
         alvo = (base / nome).resolve()
         if alvo != base and base not in alvo.parents:
@@ -994,7 +1004,13 @@ class _Handler(BaseHTTPRequestHandler):
         except OSError:
             return self._responder(404, b"not found", "text/plain; charset=utf-8")
         tipo = tipo_padrao or MIME.get(alvo.suffix, "application/octet-stream")
-        return self._responder(200, corpo, tipo)
+        extra: dict[str, str] | None = None
+        if renovar_cookie:
+            # Sliding session: every dashboard load pushes the expiry 180 days forward.
+            atual = codigo_atual()
+            if atual:
+                extra = {"Set-Cookie": self._cookie(atual)}
+        return self._responder(200, corpo, tipo, extra)
 
     def do_GET(self) -> None:  # noqa: N802 — BaseHTTPRequestHandler API
         caminho = urllib.parse.urlsplit(self.path).path
@@ -1010,7 +1026,7 @@ class _Handler(BaseHTTPRequestHandler):
         if caminho in ("/__vps/tela", "/__vps/tela/"):
             if not self._autorizado():
                 return self._redir("/")
-            return self._arquivo("index.html")
+            return self._arquivo("index.html", renovar_cookie=True)
         if caminho.startswith("/__vps/tela/"):
             if not self._autorizado():
                 return self._responder(401, b"unauthorized", "text/plain; charset=utf-8")
@@ -1051,13 +1067,7 @@ class _Handler(BaseHTTPRequestHandler):
         if hmac.compare_digest(codigo_normalizado(digitado), codigo_normalizado(atual)):
             with _falhas_lock:
                 _falhas.pop(ip, None)
-            cookie = (
-                f"{COOKIE_NAME}={token_sessao(atual)}; Path=/; HttpOnly; SameSite=Lax; "
-                f"Max-Age={COOKIE_MAX_AGE}"
-            )
-            if self._https():
-                cookie += "; Secure"
-            return self._redir("/__vps/tela/", {"Set-Cookie": cookie})
+            return self._redir("/__vps/tela/", {"Set-Cookie": self._cookie(atual)})
         with _falhas_lock:
             _falhas.setdefault(ip, []).append(agora)
         return self._responder(401, pagina_login("Wrong code. Check the code and try again."))

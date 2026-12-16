@@ -409,10 +409,13 @@ vpsctl tela publicar off                       # disables the public hostname
 - The public address is `https://<domain>/` and shows a login page that asks
   only for the **access code** (24 characters, generated on the phone and
   saved in `~/vps/etc/tela.code`, chmod 600).
-- After the correct code, the browser gets an HttpOnly cookie (180 days) whose
-  value is an HMAC derived from the code — changing the code (or using
-  `--novo-codigo`) invalidates every session. Wrong attempts are limited to 8
-  per 10 minutes per IP. Log out at `https://<domain>/__vps/logout`.
+- After the correct code, the browser gets an HttpOnly cookie whose value is
+  an HMAC derived from the code — not the code itself — valid for a sliding
+  180 days: every time the dashboard opens, the expiry moves 180 days forward,
+  so you only type the code again on a new browser/device, after clearing
+  cookies, or after rotating the code (or using `--novo-codigo`). Wrong
+  attempts are limited to 8 per 10 minutes per IP. Log out at
+  `https://<domain>/__vps/logout`.
 - The auth server is part of the collector (`bin/vps-tela.py`) and listens
   only on `127.0.0.1:8081` (`TELA_PORT`); only the Cloudflare Tunnel exposes it
   (`TELA_DOMAIN` in `global.env`). LAN devices still get 403.
