@@ -49,3 +49,17 @@ vpsctl panel overlay status     # or stop
 The first install and the **display over other apps** permission require
 touch on the device (or `adb install` plus
 `adb shell appops set net.mntlabs.paneloverlay SYSTEM_ALERT_WINDOW allow`).
+
+## Fullscreen without the Android status bar
+
+`TYPE_APPLICATION_OVERLAY` windows sit below the system status bar, so an
+overlay cannot hide it by itself. Hide the system bars while Termux (the
+focused app underneath) is in front:
+
+```bash
+adb shell settings put global policy_control immersive.full=com.termux
+# undo: adb shell settings delete global policy_control
+```
+
+The setting persists across reboots and only applies while `com.termux` is the
+focused app; swiping from the edge shows the bars temporarily.
