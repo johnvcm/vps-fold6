@@ -217,11 +217,11 @@ cat <<'EOF'
   vpsctl ls                          # list projects
 
   # create a Python project with Postgres
-  vpsctl new sma --tipo python --repo https://github.com/you/sma.git
+  vpsctl new myapp --tipo python --repo https://github.com/you/myapp.git
 
   # publish with HTTPS
   vpsctl edge setup                  # configure the Cloudflare Tunnel
-  vpsctl expose sma sma.example.com
+  vpsctl expose myapp myapp.example.com
 
   # access from another computer (Tailscale or same network)
   ssh -p 8022 u0_aXXX@PHONE_IP
