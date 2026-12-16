@@ -155,6 +155,8 @@ else
   cp "$VPS_HOME/etc/global.env.example" "$VPS_HOME/etc/global.env"
   ok "global.env criado (edite depois se quiser)"
 fi
+# global.env guarda configuração do dono (e pode ter token): só o dono lê.
+chmod 600 "$VPS_HOME/etc/global.env" 2>/dev/null || true
 
 # ---------------------------------------------------------------- 5. SSH
 info "configurando SSH (porta 8022)"

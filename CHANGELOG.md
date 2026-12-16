@@ -4,6 +4,29 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) ·
 versionamento semântico. Cada tag `vX.Y.Z` corresponde a um estado que rodou no
 aparelho.
 
+## [1.7.1] — 2026-12-16
+
+### Corrigido
+
+- **Segurança — guard de `remote_ip` no Caddy**: o `gen_caddyfile` não gerava o
+  guard prometido pela documentação. Qualquer aparelho na mesma Wi-Fi acessava
+  `:8080` (rotas por caminho, Host dos domínios e o painel `/__vps/tela/`).
+  Agora cada site (`:8080` e `:8443`) roda dentro de um `route` com o guard
+  primeiro (`127.0.0.1`, `::1`, `100.64.0.0/10` e a ULA do Tailscale); o resto
+  recebe **403**. Validado no aparelho: LAN 403, tailnet e domínio público 200.
+- `install.sh` aplica `chmod 600` em `~/vps/etc/global.env` (novo ou existente).
+- `vpsctl edge setup --local` aplica `chmod 600` em `credentials.json` e o
+  estado do Tailscale (`$HOME/.ts`) fica `700`.
+
+### Mudado
+
+- Workflow `checagens` fixa `actions/checkout` por SHA (v4.2.2) e ganhou
+  `.github/dependabot.yml` (atualizações semanais de GitHub Actions).
+- Histórico do git reescrito com `git filter-repo` para trocar nome/domínio do
+  app pessoal de exemplo por `MeuApp`/`meuapp`/`seudominio.com` em todos os
+  commits antigos — sem segredos reais no histórico (varredura de tokens, IPs
+  e chaves antes e depois); backup em bundle fora do repositório.
+
 ## [1.7.0] — 2026-12-16
 
 ### Adicionado
