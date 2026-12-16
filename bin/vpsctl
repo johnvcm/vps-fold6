@@ -1202,6 +1202,13 @@ cmd_panel() {
       local act="${2:-status}" pkg=net.mntlabs.paneloverlay
       local apk="$VPS_HOME/panel/panel-overlay.apk"
       [ -f "$apk" ] || apk="$VPS_HOME/android/panel-overlay/dist/panel-overlay.apk"
+      # dumpsys is not in Termux's PATH; use the absolute path when present.
+      local dsl=/system/bin/dumpsys version="" svc=""
+      [ -x "$dsl" ] || dsl=$(command -v dumpsys 2>/dev/null || true)
+      if [ -n "$dsl" ]; then
+        version=$("$dsl" package "$pkg" 2>/dev/null | awk -F= '/versionName=/{v=$2} END{if (v != "") print v}' || true)
+        svc=$("$dsl" activity services "$pkg" 2>/dev/null || true)
+      fi
       case "$act" in
         install|instalar|apk)
           [ -f "$apk" ] || die "overlay APK not found at $VPS_HOME/panel/panel-overlay.apk (build with android/panel-overlay/build.sh and copy it to the Fold)"
@@ -1211,11 +1218,11 @@ cmd_panel() {
           ;;
         start|on)
           command -v am >/dev/null 2>&1 || die "am not available — run this on the Fold"
-          local version; version=$(dumpsys package "$pkg" 2>/dev/null | grep -m1 -o 'versionName=[^ ]*' | cut -d= -f2 || true)
           [ -n "$version" ] || die "overlay app is not installed — run: vpsctl panel overlay install"
           am start -n "$pkg/.MainActivity" -a "$pkg.action.START" >/dev/null 2>&1 || die "could not send START to $pkg"
-          sleep 1
-          if dumpsys activity services "$pkg" 2>/dev/null | grep -q 'OverlayService'; then
+          sleep 1.5
+          svc=$("$dsl" activity services "$pkg" 2>/dev/null || true)
+          if printf '%s' "$svc" | grep -q 'OverlayService'; then
             ok "overlay active — Termux keeps focus (all 8 cores)"
           else
             warn "overlay did not start — open Panel Overlay on the Fold and allow 'display over other apps'"
@@ -1225,8 +1232,9 @@ cmd_panel() {
         stop|off)
           command -v am >/dev/null 2>&1 || die "am not available — run this on the Fold"
           am start -n "$pkg/.MainActivity" -a "$pkg.action.STOP" >/dev/null 2>&1 || true
-          sleep 0.5
-          if dumpsys activity services "$pkg" 2>/dev/null | grep -q 'OverlayService'; then
+          sleep 0.8
+          svc=$("$dsl" activity services "$pkg" 2>/dev/null || true)
+          if printf '%s' "$svc" | grep -q 'OverlayService'; then
             warn "overlay may still be running — check the notification"
           else
             ok "overlay stopped"
@@ -1234,10 +1242,9 @@ cmd_panel() {
           ;;
         status|*)
           hr
-          local version; version=$(dumpsys package "$pkg" 2>/dev/null | grep -m1 -o 'versionName=[^ ]*' | cut -d= -f2 || true)
           if [ -n "$version" ]; then
             printf 'app:     installed (v%s)\n' "$version"
-            if dumpsys activity services "$pkg" 2>/dev/null | grep -q 'OverlayService'; then
+            if printf '%s' "$svc" | grep -q 'OverlayService'; then
               printf 'overlay: running\n'
             else
               printf 'overlay: stopped\n'

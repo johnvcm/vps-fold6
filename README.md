@@ -432,6 +432,18 @@ look at it. Two local alternatives keep Termux focused:
   The first install and the **display over other apps** permission need touch
   on the device (or `adb install` + `adb shell appops set ...`).
 
+  The Android status bar is a system window above app overlays, so it remains
+  visible over the dashboard. To hide the system bars whenever Termux is the
+  focused app (also benefits the TUI), run once over adb:
+
+  ```bash
+  adb shell settings put global policy_control immersive.full=com.termux
+  # revert: adb shell settings delete global policy_control
+  ```
+
+  It persists across reboots and does not affect other focused apps; swiping
+  from the screen edge reveals the bars temporarily.
+
 #### Public status page (outside home)
 
 To check the server from anywhere, publish the same dashboard on a tunnel
