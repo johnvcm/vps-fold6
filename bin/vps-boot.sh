@@ -16,6 +16,7 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 ensure_dirs
 load_global
+migrate_legacy_layout >/dev/null 2>&1 || true
 termux-wake-lock >/dev/null 2>&1 || true
 
 # SSH first: it is the console. Without it, a database problem leaves me locked out.

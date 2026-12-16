@@ -8,17 +8,18 @@
 # ============================================================================
 set -euo pipefail
 
-TIPO="node"; PG=""; REDIS=""; NOME="app"
+TYPE="node"; PG=""; REDIS=""; NAME="app"
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --tipo)  TIPO="$2";  shift 2 ;;
-    --pg)    PG="$2";    shift 2 ;;
-    --redis) REDIS="$2"; shift 2 ;;
-    --nome)  NOME="$2";  shift 2 ;;
+    --type|--tipo) TYPE="$2";  shift 2 ;;
+    --pg)          PG="$2";    shift 2 ;;
+    --redis)       REDIS="$2"; shift 2 ;;
+    --name|--nome) NAME="$2";  shift 2 ;;
     *) shift ;;
   esac
 done
+[ "$TYPE" = "imagem" ] && TYPE="image"
 
 export DEBIAN_FRONTEND=noninteractive
 export UV_INSTALL_DIR=/usr/local/bin
@@ -45,7 +46,7 @@ ln -sf "/usr/share/zoneinfo/${TZ_APP:-America/Sao_Paulo}" /etc/localtime 2>/dev/
 mkdir -p /srv/app /srv/data /srv/logs /etc/vps /etc/supervisor/conf.d
 
 # ---------------------------------------------------------------- runtime
-case "$TIPO" in
+case "$TYPE" in
   node)
     echo "› Node.js 22 (NodeSource)"
     curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
@@ -71,8 +72,8 @@ esac
 # "data directory has wrong ownership": proot emulates root (uid 0) and initdb
 # runs as postgres (uid 101), so they never match. They run natively in
 # Termux, shared, with one database/user per project — the address arrives
-# ready in /etc/vps/banco.env (written by vpsctl).
-echo "› databases: native in Termux (DATABASE_URL/REDIS_URL in /etc/vps/banco.env)"
+# ready in /etc/vps/db.env (written by vpsctl; legacy banco.env is a compat symlink).
+echo "› databases: native in Termux (DATABASE_URL/REDIS_URL in /etc/vps/db.env)"
 
 # ---------------------------------------------------------------- supervisord
 cat > /etc/supervisor/supervisord.conf <<'EOF'
@@ -98,12 +99,12 @@ serverurl=unix:///tmp/supervisor.sock
 files = /etc/supervisor/conf.d/*.conf
 EOF
 
-cat > /etc/vps/provisionado <<EOF
-NOME=$NOME
-TIPO=$TIPO
+cat > /etc/vps/provisioned <<EOF
+NAME=$NAME
+TYPE=$TYPE
 PG=$PG
 REDIS=$REDIS
-DATA=$(date -Iseconds)
+DATE=$(date -Iseconds)
 EOF
 
-echo "✔ provisioning of $NOME complete"
+echo "✔ provisioning of $NAME complete"

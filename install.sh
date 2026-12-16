@@ -104,7 +104,7 @@ fi
 
 # ---------------------------------------------------------------- 3. binaries
 download() { # url destination name [verify_command]
-  local url=$1 dst=$2 nome=$3 ver="${4:---version}"
+  local url=$1 dst=$2 name=$3 ver="${4:---version}"
   if [ -x "$dst" ] && "$dst" $ver >/dev/null 2>&1; then
     ok "$3 already installed"
     return 0
@@ -217,7 +217,7 @@ cat <<'EOF'
   vpsctl ls                          # list projects
 
   # create a Python project with Postgres
-  vpsctl new myapp --tipo python --repo https://github.com/you/myapp.git
+  vpsctl new myapp --type python --repo https://github.com/you/myapp.git
 
   # publish with HTTPS
   vpsctl edge setup                  # configure the Cloudflare Tunnel

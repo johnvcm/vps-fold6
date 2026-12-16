@@ -393,7 +393,7 @@ cache_control: { type: "ephemeral" },
   shared client_id is on borrowed time, and the token expires in 7 days
   if the app isn't published.
 - **Recovery copy outside the repository** (`BACKUP_RECOVERY_REMOTE`):
-  restic password + `COMO-RESTAURAR.txt`. A lost phone without this = unreadable
+  restic password + `RESTORE.txt`. A lost phone without this = unreadable
   backup. `doctor` flags if the last snapshot is older than 48 h.
 - App logs as **JSON per line** (`severity`, `event`, ...): you can
   filter with `vpsctl logs <name> | grep evento`; never log a key or sensitive
@@ -432,7 +432,7 @@ cache_control: { type: "ephemeral" },
 
 ## 9. Checklist for the next project
 
-1. `vpsctl new <name> --tipo node` (or python) → database and port allocated.
+1. `vpsctl new <name> --type node` (or python) → database and port allocated.
 2. App listens on `127.0.0.1:$PORT`; `/api/health` responds `{ ok: true }`.
 3. Secrets in `/srv/secrets.env` (chmod 600), never in `app.env`.
 4. SPA + API on the same origin: route fallback, explicit MIME and

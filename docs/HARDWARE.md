@@ -83,7 +83,7 @@ And there are three limitations that settle it against:
 
 **Verdict:** great lab, terrible foundation for an everyday VPS. And the original
 reason for wanting UML — Docker — **no longer exists**: `proot-distro` 5 installs
-OCI images directly (`vpsctl new <name> --imagem <ref>`).
+OCI images directly (`vpsctl new <name> --image <ref>`).
 
 ### Root (GhostLock / CVE-2026-43499)
 

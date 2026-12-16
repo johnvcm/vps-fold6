@@ -3,14 +3,14 @@
 # vpsctl — orchestrator for the personal VPS on the Galaxy Z Fold 6
 #
 #   vpsctl doctor                     checks everything (start here)
-#   vpsctl new <name> --tipo python   creates an isolated project
-#   vpsctl new <name> --imagem n8nio/n8n   runs a Docker image
+#   vpsctl new <name> --type python   creates an isolated project
+#   vpsctl new <name> --image n8nio/n8n    runs a Docker image
 #   vpsctl ls                         lists projects and status
 #   vpsctl deploy <name>              git/build + restart
 #   vpsctl logs <name>                follows logs
 #   vpsctl expose <name> <domain>     publishes with HTTPS
 #   vpsctl backup                     backup of everything
-#   vpsctl tela                       local OLED panel with server stats
+#   vpsctl panel                      OLED panel with server stats
 #   vpsctl ssh <name>                 enters the project container
 # ============================================================================
 set -euo pipefail
@@ -54,6 +54,7 @@ distro_image() {
 # ---------------------------------------------------------------- init
 cmd_init() {
   ensure_dirs
+  migrate_legacy_layout >/dev/null 2>&1 || true
   if [ ! -f "$ETC_DIR/global.env" ]; then
     cp "$SELF_DIR/../etc/global.env.example" "$ETC_DIR/global.env" 2>/dev/null || true
     ok "created $ETC_DIR/global.env"
@@ -64,77 +65,79 @@ cmd_init() {
 
 # ---------------------------------------------------------------- new
 cmd_new() {
-  local nome="${1:-}" tipo="node" distro="$DEFAULT_DISTRO" db=1 redis=1 repo="" imagem="" porta=""
-  [ -n "$nome" ] || die "usage: vpsctl new <name> [--tipo node|python|static] [--distro debian|ubuntu|ref]
-       [--imagem ref] [--porta N] [--sem-db] [--sem-redis] [--repo URL]"
+  local name="${1:-}" type="node" distro="$DEFAULT_DISTRO" db=1 redis=1 repo="" image="" port=""
+  [ -n "$name" ] || die "usage: vpsctl new <name> [--type node|python|static] [--distro debian|ubuntu|ref]
+       [--image ref] [--port N] [--no-db] [--no-redis] [--repo URL]
+       (legacy Portuguese aliases: --tipo, --imagem, --porta, --sem-db, --sem-redis)"
   shift
   while [ $# -gt 0 ]; do
     case "$1" in
-      --tipo)      tipo="${2:-}";   shift 2 ;;
-      --distro)    distro="${2:-}"; shift 2 ;;
-      --imagem)    imagem="${2:-}"; tipo="imagem"; shift 2 ;;
-      --porta)     porta="${2:-}";  shift 2 ;;
-      --sem-db)    db=0;    shift ;;
-      --sem-redis) redis=0; shift ;;
-      --repo)      repo="${2:-}";   shift 2 ;;
+      --type|--tipo)          type="${2:-}";   shift 2 ;;
+      --distro)               distro="${2:-}"; shift 2 ;;
+      --image|--imagem)       image="${2:-}"; type="image"; shift 2 ;;
+      --port|--porta)         port="${2:-}";   shift 2 ;;
+      --no-db|--sem-db)       db=0;    shift ;;
+      --no-redis|--sem-redis) redis=0; shift ;;
+      --repo)                 repo="${2:-}";   shift 2 ;;
       *) die "unknown option: $1" ;;
     esac
   done
 
-  valid_name "$nome" || die "invalid name: use lowercase letters, numbers and hyphens (e.g. my-app)"
-  [ -d "$APPS_DIR/$nome" ] && die "'$nome' already exists (use: vpsctl ls)"
-  case "$tipo" in node|python|static|imagem) ;; *) die "--tipo must be node, python, static or --imagem <ref>" ;; esac
-  [ "$tipo" = "static" ] && { db=0; redis=0; }
-  [ "$tipo" = "imagem" ] && { db=0; redis=0; }
+  [ "$type" = "imagem" ] && type="image"
+  valid_name "$name" || die "invalid name: use lowercase letters, numbers and hyphens (e.g. my-app)"
+  [ -d "$APPS_DIR/$name" ] && die "'$name' already exists (use: vpsctl ls)"
+  case "$type" in node|python|static|image) ;; *) die "--type must be node, python, static, or use --image <ref>" ;; esac
+  [ "$type" = "static" ] && { db=0; redis=0; }
+  [ "$type" = "image" ] && { db=0; redis=0; }
 
   need_cmd proot-distro
   pd_v5 || die "proot-distro outdated. Run: pkg upgrade proot-distro"
 
   local alias port pgport redisport img
-  alias=$(container_of "$nome")
+  alias=$(container_of "$name")
 
   # ---------------------------------------------------------------- static
-  if [ "$tipo" = "static" ]; then
-    mkdir -p "$APPS_DIR/$nome/site"
+  if [ "$type" = "static" ]; then
+    mkdir -p "$APPS_DIR/$name/site"
     port=$(alloc_port "$APP_PORT_BASE")
-    cat > "$APPS_DIR/$nome/app.env" <<'EOF'
+    cat > "$APPS_DIR/$name/app.env" <<'EOF'
 # Optional build command (runs in Termux; requires node/pnpm installed)
 BUILD_CMD=
 EOF
-    : > "$APPS_DIR/$nome/meta.env"
-    set_meta "$nome" NOME "$nome"
-    set_meta "$nome" TIPO "static"
-    set_meta "$nome" ALIAS "-"
-    set_meta "$nome" PORT "$port"
-    set_meta "$nome" PG_PORT ""
-    set_meta "$nome" REDIS_PORT ""
-    set_meta "$nome" DOMAIN ""
-    set_meta "$nome" PATH ""
-    set_meta "$nome" ENABLED "1"
-    set_meta "$nome" CRIADO "$(date -Iseconds)"
+    : > "$APPS_DIR/$name/meta.env"
+    set_meta "$name" NAME "$name"
+    set_meta "$name" TYPE "static"
+    set_meta "$name" ALIAS "-"
+    set_meta "$name" PORT "$port"
+    set_meta "$name" PG_PORT ""
+    set_meta "$name" REDIS_PORT ""
+    set_meta "$name" DOMAIN ""
+    set_meta "$name" PATH ""
+    set_meta "$name" ENABLED "1"
+    set_meta "$name" CREATED "$(date -Iseconds)"
     gen_caddyfile >/dev/null; reload_caddy
-    start_static "$nome" >/dev/null 2>&1 || true
-    ok "static project '$nome' created"
-    info "put the files in: $APPS_DIR/$nome/site"
-    info "publish with: vpsctl expose $nome app.example.com"
+    start_static "$name" >/dev/null 2>&1 || true
+    ok "static project '$name' created"
+    info "put the files in: $APPS_DIR/$name/site"
+    info "publish with: vpsctl expose $name app.example.com"
     return 0
   fi
 
   # ---------------------------------------------------------------- OCI image
-  if [ "$tipo" = "imagem" ]; then
-    [ -n "$imagem" ] || die "--imagem requires a reference (e.g. n8nio/n8n:latest)"
-    local iport="${porta:-80}"
+  if [ "$type" = "image" ]; then
+    [ -n "$image" ] || die "--image requires a reference (e.g. n8nio/n8n:latest)"
+    local iport="${port:-80}"
     port=$(redirect_port "$iport")
-    info "downloading image $imagem (may take a few minutes)"
-    proot-distro install "$imagem" --name "$alias" -q \
-      || die "failed to install '$imagem'. See: proot-distro install $imagem --name $alias"
+    info "downloading image $image (may take a few minutes)"
+    proot-distro install "$image" --name "$alias" -q \
+      || die "failed to install '$image'. See: proot-distro install $image --name $alias"
 
-    mkdir -p "$APPS_DIR/$nome"
-    cat > "$APPS_DIR/$nome/app.env" <<EOF
+    mkdir -p "$APPS_DIR/$name"
+    cat > "$APPS_DIR/$name/app.env" <<EOF
 # ============================================================================
-# Image: $imagem
+# Image: $image
 # The container runs the image own entrypoint.
-# Restart after editing: vpsctl restart $nome
+# Restart after editing: vpsctl restart $name
 # ============================================================================
 
 # port the IMAGE listens on (inside it). 80 → 2080 on the host, 443 → 2443.
@@ -148,36 +151,36 @@ IMAGE_ARGS=
 IMAGE_ENV=
 
 # Termux folders mounted in the container, separated by spaces (source:target)
-# example: IMAGE_BINDS="$APPS_DIR/$nome/data:/data"
+# example: IMAGE_BINDS="$APPS_DIR/$name/data:/data"
 IMAGE_BINDS=
 EOF
 
-    : > "$APPS_DIR/$nome/meta.env"
-    set_meta "$nome" NOME "$nome"
-    set_meta "$nome" TIPO "imagem"
-    set_meta "$nome" IMAGEM "$imagem"
-    set_meta "$nome" IMAGE_PORT "$iport"
-    set_meta "$nome" ALIAS "$alias"
-    set_meta "$nome" PORT "$port"
-    set_meta "$nome" PG_PORT ""
-    set_meta "$nome" REDIS_PORT ""
-    set_meta "$nome" DOMAIN ""
-    set_meta "$nome" PATH ""
-    set_meta "$nome" ENABLED "1"
-    set_meta "$nome" CRIADO "$(date -Iseconds)"
+    : > "$APPS_DIR/$name/meta.env"
+    set_meta "$name" NAME "$name"
+    set_meta "$name" TYPE "image"
+    set_meta "$name" IMAGE "$image"
+    set_meta "$name" IMAGE_PORT "$iport"
+    set_meta "$name" ALIAS "$alias"
+    set_meta "$name" PORT "$port"
+    set_meta "$name" PG_PORT ""
+    set_meta "$name" REDIS_PORT ""
+    set_meta "$name" DOMAIN ""
+    set_meta "$name" PATH ""
+    set_meta "$name" ENABLED "1"
+    set_meta "$name" CREATED "$(date -Iseconds)"
 
-    start_project "$nome" || true
+    start_project "$name" || true
     gen_caddyfile >/dev/null; reload_caddy
 
     hr
-    ok "project '$nome' running image $imagem"
+    ok "project '$name' running image $image"
     printf '  %-12s %s\n' "listens" "port $iport (on host: $port)"
-    printf '  %-12s %s\n' "config" "vpsctl env $nome"
-    printf '  %-12s %s\n' "logs" "vpsctl logs $nome -f"
+    printf '  %-12s %s\n' "config" "vpsctl env $name"
+    printf '  %-12s %s\n' "logs" "vpsctl logs $name -f"
     hr
     info "next steps:"
-    echo "  1. vpsctl env $nome            # adjust IMAGE_ENV if the image needs it"
-    echo "  2. vpsctl expose $nome app.example.com"
+    echo "  1. vpsctl env $name            # adjust IMAGE_ENV if the image needs it"
+    echo "  2. vpsctl expose $name app.example.com"
     return 0
   fi
 
@@ -196,16 +199,16 @@ EOF
     [ "$redis" = 1 ] && { command -v redis-server >/dev/null 2>&1 || die "redis not installed — run: bash install.sh"; }
   fi
 
-  if ! rootfs_ok "$nome"; then
+  if ! rootfs_ok "$name"; then
     info "installing $img as an isolated container (2-5 min, ~120 MB)"
     proot-distro install "$img" --name "$alias" -q \
       || die "failed to install '$img'. See: proot-distro install $img --name $alias"
-    rootfs_ok "$nome" || die "container was not created. See: proot-distro list"
+    rootfs_ok "$name" || die "container was not created. See: proot-distro list"
   else
     ok "container $alias already exists"
   fi
 
-  local rf; rf=$(rootfs_of "$nome")
+  local rf; rf=$(rootfs_of "$name")
   local pscript="$ETC_DIR/provision-project.sh"
   [ -f "$pscript" ] || pscript="$SELF_DIR/../etc/provision-project.sh"
   [ -f "$pscript" ] || die "provision-project.sh not found — run: bash install.sh"
@@ -214,7 +217,7 @@ EOF
   cp "$pscript" "$rf/root/.vps-provision.sh"
   chmod +x "$rf/root/.vps-provision.sh"
   proot-distro login "$alias" -- bash /root/.vps-provision.sh \
-      --tipo "$tipo" --nome "$nome"
+      --type "$type" --name "$name"
 
   # ---------------------------------------------------------------- databases
   # (created after the meta block, which recreates meta.env from scratch)
@@ -236,6 +239,7 @@ set -euo pipefail
 cd /srv/app
 set -a
 [ -f /srv/app.env ] && . /srv/app.env
+[ -f /etc/vps/db.env ] && . /etc/vps/db.env
 [ -f /etc/vps/banco.env ] && . /etc/vps/banco.env
 set +a
 exec bash -lc "${START_CMD:-sleep infinity}"
@@ -244,11 +248,11 @@ EOF
 
   if [ ! -f "$rf/srv/app.env" ]; then
     local start_cmd="sleep infinity" build_cmd=""
-    case "$tipo" in
+    case "$type" in
       node)   start_cmd='node /srv/app/index.js' ;;
       python) start_cmd='python3 /srv/app/app.py' ;;
     esac
-    case "$tipo" in
+    case "$type" in
       node)   build_cmd='pnpm install --frozen-lockfile && pnpm build' ;;
       python) build_cmd='uv sync --frozen || uv sync' ;;
     esac
@@ -258,7 +262,7 @@ EOF
     # scaffold pointed to app:app (uvicorn) without an app.py, and Supervisor
     # stayed in a restart loop with port 9001 closed.
     if [ -z "$repo" ] && [ ! -f "$rf/srv/app/app.py" ] && [ ! -f "$rf/srv/app/index.js" ]; then
-      case "$tipo" in
+      case "$type" in
         python)
           cat > "$rf/srv/app/app.py" <<'EOF'
 # minimal hello — replace with your code (vpsctl deploy <name> later)
@@ -292,7 +296,7 @@ EOF
 // minimal hello — replace with your code (vpsctl deploy <name> later)
 import http from "node:http";
 
-const porta = Number(process.env.PORT ?? 9001);
+const port = Number(process.env.PORT ?? 9001);
 
 http
   .createServer((req, res) => {
@@ -300,8 +304,8 @@ http
     res.writeHead(200, { "content-type": "application/json" });
     res.end(corpo);
   })
-  .listen(porta, "127.0.0.1", () =>
-    console.log(`hello on 127.0.0.1:${porta}`),
+  .listen(port, "127.0.0.1", () =>
+    console.log(`hello on 127.0.0.1:${port}`),
   );
 EOF
           build_cmd="" ;;
@@ -309,7 +313,7 @@ EOF
     fi
 
     {
-      echo "# app.env — project variables. Editable: vpsctl env $nome"
+      echo "# app.env — project variables. Editable: vpsctl env $name"
       env_line PORT "$port"
       env_line NODE_ENV production
       echo ""
@@ -319,8 +323,8 @@ EOF
       echo "# how to start (runs inside /srv/app, with \$PORT available)"
       env_line START_CMD "$start_cmd"
       echo ""
-      [ -n "$pgport" ]    && echo "# database already provisioned in /etc/vps/banco.env (DATABASE_URL)"
-      [ -n "$redisport" ] && echo "# redis in /etc/vps/banco.env (REDIS_URL)"
+      [ -n "$pgport" ]    && echo "# database already provisioned in /etc/vps/db.env (DATABASE_URL)"
+      [ -n "$redisport" ] && echo "# redis in /etc/vps/db.env (REDIS_URL)"
       true
     } > "$rf/srv/app.env"
   fi
@@ -348,204 +352,204 @@ environment=PATH="/usr/local/bin:/usr/bin:/bin",HOME="/srv/app",LANG="en_US.UTF-
 EOF
 
   # ---------------------------------------------------------------- meta
-  mkdir -p "$APPS_DIR/$nome"
-  : > "$APPS_DIR/$nome/meta.env"
-  set_meta "$nome" NOME "$nome"
-  set_meta "$nome" TIPO "$tipo"
-  set_meta "$nome" DISTRO "$img"
-  set_meta "$nome" ALIAS "$alias"
-  set_meta "$nome" PORT "$port"
-  set_meta "$nome" PG_PORT "$pgport"
-  set_meta "$nome" REDIS_PORT "$redisport"
-  set_meta "$nome" DOMAIN ""
-  set_meta "$nome" PATH ""
-  set_meta "$nome" ENABLED "1"
-  set_meta "$nome" CRIADO "$(date -Iseconds)"
-  [ -n "$repo" ] && set_meta "$nome" REPO "$repo"
+  mkdir -p "$APPS_DIR/$name"
+  : > "$APPS_DIR/$name/meta.env"
+  set_meta "$name" NAME "$name"
+  set_meta "$name" TYPE "$type"
+  set_meta "$name" DISTRO "$img"
+  set_meta "$name" ALIAS "$alias"
+  set_meta "$name" PORT "$port"
+  set_meta "$name" PG_PORT "$pgport"
+  set_meta "$name" REDIS_PORT "$redisport"
+  set_meta "$name" DOMAIN ""
+  set_meta "$name" PATH ""
+  set_meta "$name" ENABLED "1"
+  set_meta "$name" CREATED "$(date -Iseconds)"
+  [ -n "$repo" ] && set_meta "$name" REPO "$repo"
 
   # ---------------------------------------------------------------- databases
   if [ "$db" = 1 ]; then
     info "creating project database and user"
-    db_create_project "$nome" >/dev/null || die "could not create the database (see: vpsctl doctor)"
+    db_create_project "$name" >/dev/null || die "could not create the database (see: vpsctl doctor)"
   fi
   [ "$redis" = 1 ] && redis_ensure >/dev/null 2>&1 || true
-  write_banco_env "$nome" "$rf"
+  write_db_env "$name" "$rf"
 
-  start_project "$nome" || true
+  start_project "$name" || true
   gen_caddyfile >/dev/null; reload_caddy
 
   hr
-  ok "project '$nome' created"
-  printf '  %-12s %s\n' "type" "$tipo ($img)"
+  ok "project '$name' created"
+  printf '  %-12s %s\n' "type" "$type ($img)"
   printf '  %-12s %s\n' "port" "$port"
-  [ -n "$pgport" ]    && printf '  %-12s %s\n' "postgres" "127.0.0.1:$pgport db=$(get_meta "$nome" PG_DB) user=$(get_meta "$nome" PG_USER)"
-  [ -n "$redisport" ] && printf '  %-12s %s\n' "redis" "127.0.0.1:$redisport db=$(get_meta "$nome" REDIS_DB)"
+  [ -n "$pgport" ]    && printf '  %-12s %s\n' "postgres" "127.0.0.1:$pgport db=$(get_meta "$name" PG_DB) user=$(get_meta "$name" PG_USER)"
+  [ -n "$redisport" ] && printf '  %-12s %s\n' "redis" "127.0.0.1:$redisport db=$(get_meta "$name" REDIS_DB)"
   printf '  %-12s %s\n' "code" "/srv/app (inside the container)"
-  printf '  %-12s %s\n' "env" "vpsctl env $nome"
-  printf '  %-12s %s\n' "logs" "vpsctl logs $nome -f"
+  printf '  %-12s %s\n' "env" "vpsctl env $name"
+  printf '  %-12s %s\n' "logs" "vpsctl logs $name -f"
   hr
   info "next steps:"
-  echo "  1. vpsctl ssh $nome          # enter and put your code in /srv/app"
-  echo "  2. vpsctl env $nome          # adjust BUILD_CMD and START_CMD"
-  echo "  3. vpsctl deploy $nome       # build + restart"
-  echo "  4. vpsctl expose $nome app.example.com"
+  echo "  1. vpsctl ssh $name          # enter and put your code in /srv/app"
+  echo "  2. vpsctl env $name          # adjust BUILD_CMD and START_CMD"
+  echo "  3. vpsctl deploy $name       # build + restart"
+  echo "  4. vpsctl expose $name app.example.com"
 }
 
 # ---------------------------------------------------------------- deploy
 cmd_deploy() {
-  local nome="${1:-}"; [ -n "$nome" ] || die "usage: vpsctl deploy <name>"
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
-  local tipo; tipo=$(get_meta "$nome" TIPO)
+  local name="${1:-}"; [ -n "$name" ] || die "usage: vpsctl deploy <name>"
+  [ -d "$APPS_DIR/$name" ] || die "'$name' does not exist"
+  local type; type=$(get_meta "$name" TYPE)
 
-  if [ "$tipo" = "static" ]; then
-    local build; build=$(get_app_env "$nome" BUILD_CMD || true)
+  if [ "$type" = "static" ]; then
+    local build; build=$(get_app_env "$name" BUILD_CMD || true)
     if [ -n "$build" ]; then
       info "static build (Termux): $build"
-      ( cd "$APPS_DIR/$nome" && bash -lc "$build" )
+      ( cd "$APPS_DIR/$name" && bash -lc "$build" )
     fi
     reload_caddy; ok "static site reloaded"
     return 0
   fi
 
-  if [ "$tipo" = "imagem" ]; then
-    restart_project "$nome"
-    ok "image '$nome' restarted"
+  if [ "$type" = "image" ]; then
+    restart_project "$name"
+    ok "image '$name' restarted"
     return 0
   fi
 
-  local build; build=$(get_app_env "$nome" BUILD_CMD || true)
+  local build; build=$(get_app_env "$name" BUILD_CMD || true)
   if [ -n "$build" ]; then
     info "build: $build"
-    proot-distro login "$(container_of "$nome")" -- bash -lc "cd /srv/app && $build" \
+    proot-distro login "$(container_of "$name")" -- bash -lc "cd /srv/app && $build" \
       || die "build failed (see the output above)"
   fi
   info "restarting service"
-  proot-distro login "$(container_of "$nome")" -- supervisorctl restart app >/dev/null 2>&1 || true
+  proot-distro login "$(container_of "$name")" -- supervisorctl restart app >/dev/null 2>&1 || true
   sleep 2
-  ok "deploy of '$nome' complete"
+  ok "deploy of '$name' complete"
 }
 
 # ---------------------------------------------------------------- lifecycle
 cmd_up() {
-  local nome="${1:-}"
-  [ -n "$nome" ] || die "usage: vpsctl up <name|all>"
-  if [ "$nome" = "all" ]; then
+  local name="${1:-}"
+  [ -n "$name" ] || die "usage: vpsctl up <name|all>"
+  if [ "$name" = "all" ]; then
     for n in $(list_apps); do
       set_meta "$n" ENABLED 1
-      [ "$(get_meta "$n" TIPO)" = "static" ] || start_project "$n" || true
+      [ "$(get_meta "$n" TYPE)" = "static" ] || start_project "$n" || true
     done
     reload_caddy; return 0
   fi
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
-  set_meta "$nome" ENABLED 1
-  [ "$(get_meta "$nome" TIPO)" = "static" ] || start_project "$nome"
+  [ -d "$APPS_DIR/$name" ] || die "'$name' does not exist"
+  set_meta "$name" ENABLED 1
+  [ "$(get_meta "$name" TYPE)" = "static" ] || start_project "$name"
   reload_caddy
 }
 
 cmd_down() {
-  local nome="${1:-}"
-  [ -n "$nome" ] || die "usage: vpsctl down <name|all>"
-  if [ "$nome" = "all" ]; then
+  local name="${1:-}"
+  [ -n "$name" ] || die "usage: vpsctl down <name|all>"
+  if [ "$name" = "all" ]; then
     for n in $(list_apps); do
       set_meta "$n" ENABLED 0
-      [ "$(get_meta "$n" TIPO)" = "static" ] || stop_project "$n"
+      [ "$(get_meta "$n" TYPE)" = "static" ] || stop_project "$n"
     done
     reload_caddy; return 0
   fi
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
-  set_meta "$nome" ENABLED 0
-  [ "$(get_meta "$nome" TIPO)" = "static" ] || stop_project "$nome"
+  [ -d "$APPS_DIR/$name" ] || die "'$name' does not exist"
+  set_meta "$name" ENABLED 0
+  [ "$(get_meta "$name" TYPE)" = "static" ] || stop_project "$name"
   reload_caddy
 }
 
 cmd_restart() {
-  local nome="${1:-}"
-  [ -n "$nome" ] || die "usage: vpsctl restart <name|all>"
-  if [ "$nome" = "all" ]; then
+  local name="${1:-}"
+  [ -n "$name" ] || die "usage: vpsctl restart <name|all>"
+  if [ "$name" = "all" ]; then
     for n in $(list_apps); do
-      [ "$(get_meta "$n" TIPO)" = "static" ] || restart_project "$n"
+      [ "$(get_meta "$n" TYPE)" = "static" ] || restart_project "$n"
     done
     reload_caddy
     return 0
   fi
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
-  if [ "$(get_meta "$nome" TIPO)" = "static" ]; then reload_caddy; return 0; fi
-  restart_project "$nome"
-  ok "$nome restarted"
+  [ -d "$APPS_DIR/$name" ] || die "'$name' does not exist"
+  if [ "$(get_meta "$name" TYPE)" = "static" ]; then reload_caddy; return 0; fi
+  restart_project "$name"
+  ok "$name restarted"
 }
 
 # ---------------------------------------------------------------- logs / env / ssh / cp
 cmd_logs() {
-  local nome="${1:-}" follow=0
+  local name="${1:-}" follow=0
   shift || true
   [ "${1:-}" = "-f" ] && follow=1
-  [ -n "$nome" ] || die "usage: vpsctl logs <name> [-f]"
-  local rf; rf=$(rootfs_of "$nome")
+  [ -n "$name" ] || die "usage: vpsctl logs <name> [-f]"
+  local rf; rf=$(rootfs_of "$name")
   local files=()
   [ -f "$rf/srv/logs/app.err.log" ]       && files+=("$rf/srv/logs/app.err.log")
   [ -f "$rf/srv/logs/app.out.log" ]       && files+=("$rf/srv/logs/app.out.log")
   [ -f "$rf/srv/logs/supervisord.log" ]   && files+=("$rf/srv/logs/supervisord.log")
-  [ -f "$LOG_DIR/$nome.log" ]             && files+=("$LOG_DIR/$nome.log")
-  [ ${#files[@]} -eq 0 ] && die "no logs yet for $nome"
+  [ -f "$LOG_DIR/$name.log" ]             && files+=("$LOG_DIR/$name.log")
+  [ ${#files[@]} -eq 0 ] && die "no logs yet for $name"
   if [ "$follow" = 1 ]; then tail -n 60 -f "${files[@]}"; else tail -n 120 "${files[@]}"; fi
 }
 
 cmd_env() {
-  local nome="${1:-}"; [ -n "$nome" ] || die "usage: vpsctl env <name>"
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
-  local f; f=$(app_env_path "$nome")
-  [ -f "$f" ] || die "app.env not found for $nome"
+  local name="${1:-}"; [ -n "$name" ] || die "usage: vpsctl env <name>"
+  [ -d "$APPS_DIR/$name" ] || die "'$name' does not exist"
+  local f; f=$(app_env_path "$name")
+  [ -f "$f" ] || die "app.env not found for $name"
   "${EDITOR:-nano}" "$f"
 }
 
 cmd_ssh() {
-  local nome="${1:-}"; [ -n "$nome" ] || die "usage: vpsctl ssh <name>"
-  [ "$(get_meta "$nome" TIPO)" = "static" ] && die "static project has no shell"
-  info "entering $(container_of "$nome") (exit with 'exit')"
-  proot-distro login "$(container_of "$nome")"
+  local name="${1:-}"; [ -n "$name" ] || die "usage: vpsctl ssh <name>"
+  [ "$(get_meta "$name" TYPE)" = "static" ] && die "static project has no shell"
+  info "entering $(container_of "$name") (exit with 'exit')"
+  proot-distro login "$(container_of "$name")"
 }
 
 # copies files from Termux into the container (useful for .csv, .sql, secrets)
 cmd_cp() {
-  local nome="${1:-}" origem="${2:-}" destino="${3:-}" rf
-  [ -n "$nome" ] && [ -n "$origem" ] && [ -n "$destino" ] \
+  local name="${1:-}" source="${2:-}" dest="${3:-}" rf
+  [ -n "$name" ] && [ -n "$source" ] && [ -n "$dest" ] \
     || die "usage: vpsctl cp <name> <file_on_termux> <destination_inside_container>
   e.g.: vpsctl cp myapp ~/storage/downloads/data.csv.xz /srv/data/"
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
-  [ -e "$origem" ] || { origem="$HOME/storage/downloads/$origem"; [ -e "$origem" ] || die "not found: $origem"; }
+  [ -d "$APPS_DIR/$name" ] || die "'$name' does not exist"
+  [ -e "$source" ] || { source="$HOME/storage/downloads/$source"; [ -e "$source" ] || die "not found: $source"; }
 
-  if [ "$(get_meta "$nome" TIPO)" = "static" ]; then
-    rf="$APPS_DIR/$nome/site"
-    mkdir -p "$rf$(dirname "$destino")" 2>/dev/null || mkdir -p "$rf"
-    cp -R "$origem" "$rf$destino"
+  if [ "$(get_meta "$name" TYPE)" = "static" ]; then
+    rf="$APPS_DIR/$name/site"
+    mkdir -p "$rf$(dirname "$dest")" 2>/dev/null || mkdir -p "$rf"
+    cp -R "$source" "$rf$dest"
   else
-    proot-distro login "$(container_of "$nome")" -- mkdir -p "$(dirname "$destino")" >/dev/null 2>&1 || true
-    proot-distro copy -r "$origem" "$(container_of "$nome"):$destino"
+    proot-distro login "$(container_of "$name")" -- mkdir -p "$(dirname "$dest")" >/dev/null 2>&1 || true
+    proot-distro copy -r "$source" "$(container_of "$name"):$dest"
   fi
-  ok "copied to $destino (inside $nome)"
+  ok "copied to $dest (inside $name)"
   return 0
 }
 
 # ---------------------------------------------------------------- ls / status
 cmd_ls() {
-  local nome tipo porta dominio pg estado
+  local name type port domain pg state
   hr
   printf '%-16s %-8s %-7s %-22s %-7s %s\n' "PROJECT" "TYPE" "PORT" "DOMAIN" "PG" "STATUS"
   hr
-  for nome in $(list_apps); do
-    tipo=$(get_meta "$nome" TIPO || echo "?")
-    porta=$(get_meta "$nome" PORT || echo "-")
-    dominio=$(get_meta "$nome" DOMAIN || echo "-")
-    pg=$(get_meta "$nome" PG_PORT || echo "-")
-    [ -z "$porta" ] && porta="-"; [ -z "$dominio" ] && dominio="-"; [ -z "$pg" ] && pg="-"
-    if [ "$tipo" = "static" ]; then
-      estado="static"
-    elif pid_alive "$STATE_DIR/$nome.pid"; then
-      estado="up"
+  for name in $(list_apps); do
+    type=$(get_meta "$name" TYPE || echo "?")
+    port=$(get_meta "$name" PORT || echo "-")
+    domain=$(get_meta "$name" DOMAIN || echo "-")
+    pg=$(get_meta "$name" PG_PORT || echo "-")
+    [ -z "$port" ] && port="-"; [ -z "$domain" ] && domain="-"; [ -z "$pg" ] && pg="-"
+    if [ "$type" = "static" ]; then
+      state="static"
+    elif pid_alive "$STATE_DIR/$name.pid"; then
+      state="up"
     else
-      estado="down"
+      state="down"
     fi
-    printf '%-16s %-8s %-7s %-22s %-7s %s\n' "$nome" "$tipo" "$porta" "$dominio" "$pg" "$estado"
+    printf '%-16s %-8s %-7s %-22s %-7s %s\n' "$name" "$type" "$port" "$domain" "$pg" "$state"
   done
   hr
   local ram
@@ -560,14 +564,14 @@ cmd_ls() {
 
 # ---------------------------------------------------------------- expose
 # ---------------------------------------------------------------- public (no domain)
-# vpsctl publico                → shows the public URLs
-# vpsctl publico <name> [/route] → publishes by path (Tailscale Funnel)
-# vpsctl privado <name>         → takes it off the public internet
-cmd_publico() {
-  local nome="${1:-}" caminho="${2:-}"
+# vpsctl public                → shows the public URLs
+# vpsctl public <name> [/route] → publishes by path (Tailscale Funnel)
+# vpsctl private <name>         → takes it off the public internet
+cmd_public() {
+  local name="${1:-}" path="${2:-}"
   ts_ensure >/dev/null 2>&1 || true
 
-  if [ -z "$nome" ]; then
+  if [ -z "$name" ]; then
     hr; echo "${C_BLD}public — Tailscale Funnel${C_RESET}"; hr
     if ! ts_ready; then
       warn "tailscale not connected"
@@ -584,23 +588,23 @@ cmd_publico() {
       done
     else
       echo
-      note "no projects published — use: vpsctl publico <name>"
+      note "no projects published — use: vpsctl public <name>"
     fi
     hr
     return 0
   fi
 
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
-  [ "$(get_meta "$nome" TIPO)" = "static" ] || rootfs_ok "$nome" || die "'$nome' has no container — run: vpsctl new"
-  [ -n "$caminho" ] || caminho="/$nome"
-  case "$caminho" in /*) ;; *) caminho="/$caminho" ;; esac
-  caminho="${caminho%/}"
-  [ -n "$caminho" ] || die "invalid path"
-  case "$caminho" in *[!a-zA-Z0-9/_-]*) die "use only letters, numbers, - and _ in the path" ;; esac
+  [ -d "$APPS_DIR/$name" ] || die "'$name' does not exist"
+  [ "$(get_meta "$name" TYPE)" = "static" ] || rootfs_ok "$name" || die "'$name' has no container — run: vpsctl new"
+  [ -n "$path" ] || path="/$name"
+  case "$path" in /*) ;; *) path="/$path" ;; esac
+  path="${path%/}"
+  [ -n "$path" ] || die "invalid path"
+  case "$path" in *[!a-zA-Z0-9/_-]*) die "use only letters, numbers, - and _ in the path" ;; esac
 
   # An app is public EITHER by domain OR by path — never both.
-  set_meta "$nome" PATH "$caminho"
-  set_meta "$nome" DOMAIN ""
+  set_meta "$name" PATH "$path"
+  set_meta "$name" DOMAIN ""
 
   if ! ts_ready; then
     warn "tailscale not connected — the route is saved and will come up when it connects"
@@ -610,88 +614,88 @@ cmd_publico() {
   funnel_sync || return 1
   local host; host=$(ts_host)
   hr
-  ok "$nome published"
-  printf '  %-12s %s\n' "url" "https://$host$caminho"
-  printf '  %-12s %s\n' "path" "$caminho (the prefix is stripped before reaching the app)"
-  printf '  %-12s %s\n' "take down" "vpsctl privado $nome"
+  ok "$name published"
+  printf '  %-12s %s\n' "url" "https://$host$path"
+  printf '  %-12s %s\n' "path" "$path (the prefix is stripped before reaching the app)"
+  printf '  %-12s %s\n' "take down" "vpsctl private $name"
   hr
 }
 
-cmd_privado() {
-  local nome="${1:-}"
-  [ -n "$nome" ] || die "usage: vpsctl privado <name>"
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
-  set_meta "$nome" PATH ""
+cmd_private() {
+  local name="${1:-}"
+  [ -n "$name" ] || die "usage: vpsctl private <name>  (legacy: vpsctl privado <name>)"
+  [ -d "$APPS_DIR/$name" ] || die "'$name' does not exist"
+  set_meta "$name" PATH ""
   funnel_sync >/dev/null 2>&1 || true
   gen_caddyfile >/dev/null; reload_caddy
-  ok "'$nome' is no longer public (local and tailnet access still work)"
+  ok "'$name' is no longer public (local and tailnet access still work)"
 }
 
 # ---------------------------------------------------------------- quick tunnel
 # Cloudflare Tunnel without account/domain: random public URL, changes on every
 # restart. For webhooks, demos, "take a quick look" — not for a fixed address.
-cmd_rapido() {
-  local alvo="${1:-}"
-  case "$alvo" in
+cmd_quick() {
+  local target="${1:-}"
+  case "$target" in
     ""|status)
       hr; echo "${C_BLD}quick tunnel (Cloudflare, no account)${C_RESET}"; hr
       if quick_running; then
         local u; u=$(quick_url)
         ok "up"
         printf '  %-12s %s\n' "url" "${u:-starting...}"
-        printf '  %-12s %s\n' "stop" "vpsctl rapido off"
+        printf '  %-12s %s\n' "stop" "vpsctl quick off"
       else
-        note "stopped — use: vpsctl rapido <project>"
+        note "stopped — use: vpsctl quick <project>"
       fi
       hr ;;
-    off|stop)
+    off|stop|parar)
       quick_stop; ok "quick tunnel stopped" ;;
     *)
-      [ -d "$APPS_DIR/$alvo" ] || die "'$alvo' does not exist"
-      local porta; porta=$(get_meta "$alvo" PORT 2>/dev/null || true)
-      [ -n "$porta" ] || die "'$alvo' has no port (static without a port?)"
-      info "opening tunnel for $alvo (:$porta)"
-      local url; url=$(quick_start "$porta") || return 1
+      [ -d "$APPS_DIR/$target" ] || die "'$target' does not exist"
+      local port; port=$(get_meta "$target" PORT 2>/dev/null || true)
+      [ -n "$port" ] || die "'$target' has no port (static without a port?)"
+      info "opening tunnel for $target (:$port)"
+      local url; url=$(quick_start "$port") || return 1
       hr
-      ok "$alvo public (temporary)"
+      ok "$target public (temporary)"
       printf '  %-12s %s\n' "url" "$url"
       printf '  %-12s %s\n' "warning" "this URL changes if the tunnel restarts"
-      printf '  %-12s %s\n' "stop" "vpsctl rapido off"
+      printf '  %-12s %s\n' "stop" "vpsctl quick off"
       hr ;;
   esac
 }
 
 cmd_expose() {
-  local nome="${1:-}" dominio="${2:-}"
-  [ -n "$nome" ] && [ -n "$dominio" ] || die "usage: vpsctl expose <name> <domain>  (e.g.: vpsctl expose myapp myapp.example.com)"
-  [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
-  set_meta "$nome" DOMAIN "$dominio"
+  local name="${1:-}" domain="${2:-}"
+  [ -n "$name" ] && [ -n "$domain" ] || die "usage: vpsctl expose <name> <domain>  (e.g.: vpsctl expose myapp myapp.example.com)"
+  [ -d "$APPS_DIR/$name" ] || die "'$name' does not exist"
+  set_meta "$name" DOMAIN "$domain"
   gen_caddyfile >/dev/null; reload_caddy
-  local pronto=1
+  local ready=1
 
   if [ -n "$TUNNEL_TOKEN" ]; then
     warn "tunnel in token mode (dashboard): add the hostname in the Cloudflare dashboard"
-    echo "   $dominio  ->  http://127.0.0.1:$EDGE_HTTP_PORT   (Host header: $dominio)"
-    pronto=0
+    echo "   $domain  ->  http://127.0.0.1:$EDGE_HTTP_PORT   (Host header: $domain)"
+    ready=0
   elif [ -f "$EDGE_DIR/credentials.json" ]; then
     gen_tunnel_config >/dev/null
-    if cf tunnel route dns "$TUNNEL_NAME" "$dominio" 2>/dev/null; then
-      ok "DNS CNAME created for $dominio"
+    if cf tunnel route dns "$TUNNEL_NAME" "$domain" 2>/dev/null; then
+      ok "DNS CNAME created for $domain"
     else
-      warn "could not create the DNS record. Create it manually: CNAME $dominio -> $(cat "$EDGE_DIR/tunnel-id" 2>/dev/null).cfargotunnel.com"
+      warn "could not create the DNS record. Create it manually: CNAME $domain -> $(cat "$EDGE_DIR/tunnel-id" 2>/dev/null).cfargotunnel.com"
     fi
-    stop_tunnel; start_tunnel || pronto=0
+    stop_tunnel; start_tunnel || ready=0
   else
     warn "tunnel not configured yet: run 'vpsctl edge setup'"
-    pronto=0
+    ready=0
   fi
 
-  pid_alive "$STATE_DIR/caddy.pid" || { warn "caddy is down: vpsctl edge restart"; pronto=0; }
+  pid_alive "$STATE_DIR/caddy.pid" || { warn "caddy is down: vpsctl edge restart"; ready=0; }
 
-  if [ "$pronto" = 1 ]; then
-    ok "$nome published at https://$dominio"
+  if [ "$ready" = 1 ]; then
+    ok "$name published at https://$domain"
   else
-    info "route created for $dominio; the item above is still missing to respond on the internet"
+    info "route created for $domain; the item above is still missing to respond on the internet"
   fi
 }
 
@@ -718,7 +722,7 @@ edge_tailscale() {
   fi
   if ts_ready; then
     ok "tailscale connected as $(ts_host)"
-    info "publish projects with: vpsctl publico <name>"
+    info "publish projects with: vpsctl public <name>"
     return 0
   fi
   info "generating login link..."
@@ -740,7 +744,7 @@ edge_tailscale() {
     note "the link is valid for ~1 hour and is only for this machine (hostname: fold6)"
     hr
   else
-    warn "no new link was printed — if already logged in, run: vpsctl publico <name>"
+    warn "no new link was printed — if already logged in, run: vpsctl public <name>"
   fi
 }
 
@@ -756,7 +760,7 @@ edge_status() {
 }
 
 edge_setup() {
-  local modo="${1:-}"
+  local mode="${1:-}"
   if [ -n "$TUNNEL_TOKEN" ]; then
     ok "tunnel token is already in $ETC_DIR/global.env"
     start_tunnel; return 0
@@ -766,7 +770,7 @@ edge_setup() {
     start_tunnel; return 0
   fi
 
-  if [ "$modo" = "--local" ]; then
+  if [ "$mode" = "--local" ]; then
     info "Cloudflare login (open the URL that appears, on any device)"
     cf tunnel login < /dev/tty || die "login not completed"
     info "creating tunnel '$TUNNEL_NAME'"
@@ -803,9 +807,9 @@ EOF
 
 # ---------------------------------------------------------------- backup
 cmd_backup() {
-  local sub="${1:-agora}"
+  local sub="${1:-now}"
   case "$sub" in
-    status|ver)
+    status|show|ver)
       hr; echo "${C_BLD}backup${C_RESET}"; hr
       backup_status
       hr
@@ -838,9 +842,9 @@ cmd_backup() {
       echo "4) run a test backup:"
       echo "     vpsctl backup"
       echo
-      note "the archive includes segredos.tgz (tunnel, tailnet and SSH keys): keep the Drive folder private" ;;
-    senha|recuperacao|recuperação)
-      backup_recovery_publicar ;;
+      note "the archive includes secrets.tgz (tunnel, tailnet and SSH keys): keep the Drive folder private" ;;
+    recovery|senha|recuperacao|recuperação)
+      backup_recovery_publish ;;
     init)
       command -v restic >/dev/null 2>&1 || die "restic not installed (pkg install restic)"
       [ -n "${RESTIC_REPOSITORY:-}" ] || die "set RESTIC_REPOSITORY in $ETC_DIR/global.env (e.g.: rclone:gdrive:backups/fold6)"
@@ -861,27 +865,26 @@ cmd_backup() {
         restic init 2>&1 | tail -2
       fi
       hr
-      [ -n "${BACKUP_RECOVERY_REMOTE:-}" ] && backup_recovery_publicar
+      [ -n "${BACKUP_RECOVERY_REMOTE:-}" ] && backup_recovery_publish
       ok "ready"; info "run: vpsctl backup" ;;
-    agora|"")
+    now|agora|"")
       info "backup now"
-      local antes; antes=$(du -sm "${RESTIC_REPOSITORY#rclone:}" 2>/dev/null | cut -f1 || echo "")
-      backup_rodar || { warn "backup was not created — see $LOG_DIR/backup.log"; return 1; }
+      backup_run || { warn "backup was not created — see $LOG_DIR/backup.log"; return 1; }
       if restic_ok; then
         restic_env
-        local linha; linha=$(restic snapshots --latest 1 2>/dev/null | sed -n '3p')
+        local line; line=$(restic snapshots --latest 1 2>/dev/null | sed -n '3p')
         ok "snapshot in repository"
-        [ -n "$linha" ] && echo "  $linha"
+        [ -n "$line" ] && echo "  $line"
         info "retention: ${RESTIC_KEEP_DAILY} daily · ${RESTIC_KEEP_WEEKLY} weekly · ${RESTIC_KEEP_MONTHLY} monthly"
       else
-        local arq; arq=$(ls -1t "$BACKUP_DIR"/*.tgz 2>/dev/null | head -1)
-        if [ -n "$arq" ]; then
-          ok "backup: $(basename "$arq") ($(du -sh "$arq" | cut -f1))"
+        local file; file=$(ls -1t "$BACKUP_DIR"/*.tgz 2>/dev/null | head -1)
+        if [ -n "$file" ]; then
+          ok "backup: $(basename "$file") ($(du -sh "$file" | cut -f1))"
           [ -n "${RCLONE_REMOTE:-}" ] && info "uploaded to $RCLONE_REMOTE"
         fi
       fi ;;
     *)
-      die "usage: vpsctl backup [agora|status|drive|senha|init]" ;;
+      die "usage: vpsctl backup [now|status|drive|recovery|init]  (legacy: agora|ver|senha)" ;;
   esac
 }
 
@@ -890,6 +893,8 @@ cmd_doctor() {
   local fail=0 app rf port pg
   # diagnostics must not abort on the first failing item
   set +e
+  # Upgrade old Portuguese on-disk names/keys in place (idempotent).
+  migrate_legacy_layout >/dev/null 2>&1 || true
   hr; echo "${C_BLD}VPS diagnostics${C_RESET}"; hr
 
   check() { # description, status (0=ok)
@@ -941,7 +946,7 @@ cmd_doctor() {
       fst=$(timeout 15 "$TS_BIN" --socket="$TS_SOCK" funnel status 2>/dev/null || true)
       case "$fst" in
         *"|--"*) check "funnel with published routes" 0 ;;
-        *)       note "funnel: no public projects (use: vpsctl publico <name>)" ;;
+        *)       note "funnel: no public projects (use: vpsctl public <name>)" ;;
       esac
     else
       note "tailscale: not logged in (vpsctl edge tailscale)"
@@ -957,7 +962,7 @@ cmd_doctor() {
   # Backup: local and (if configured) on Drive. 48h window: with daily backups,
   # two days without success means something broke (and nobody noticed).
   local bh
-  if bh=$(backup_idade_horas "$BACKUP_OK_LOCAL"); then
+  if bh=$(backup_age_hours "$BACKUP_OK_LOCAL"); then
     if restic_ok; then
       if [ "$bh" -le 48 ]; then check "restic snapshot (${bh}h ago)" 0
       else check "restic snapshot stale (${bh}h ago)" 1; fi
@@ -969,7 +974,7 @@ cmd_doctor() {
   if restic_ok; then
     note "backup: restic at ${RESTIC_REPOSITORY#rclone:} (implicit upload)"
   elif [ -n "${RCLONE_REMOTE:-}" ]; then
-    if bh=$(backup_idade_horas "$BACKUP_OK_REMOTO"); then
+    if bh=$(backup_age_hours "$BACKUP_OK_REMOTE"); then
       if [ "$bh" -le 48 ]; then check "backup on Drive (${bh}h ago)" 0
       else check "backup on Drive stale (${bh}h ago)" 1; fi
     else
@@ -1008,13 +1013,13 @@ cmd_doctor() {
   fi
 
   for app in $(list_apps); do
-    if [ "$(get_meta "$app" TIPO)" = "static" ]; then
+    if [ "$(get_meta "$app" TYPE)" = "static" ]; then
       [ -d "$APPS_DIR/$app/site" ]; check "$app: site/ folder" $?
       continue
     fi
     rf=$(rootfs_of "$app")
     [ -d "$rf/etc" ]; check "$app: rootfs" $?
-    pid_alive "$STATE_DIR/$app.pid"; check "$app: process ($(get_meta "$app" TIPO))" $?
+    pid_alive "$STATE_DIR/$app.pid"; check "$app: process ($(get_meta "$app" TYPE))" $?
 
     port=$(get_meta "$app" PORT || true)
     if [ -n "$port" ]; then
@@ -1048,67 +1053,68 @@ cmd_doctor() {
 }
 
 # ---------------------------------------------------------------- help
-# ---------------------------------------------------------------- tela (OLED panel)
+# ---------------------------------------------------------------- panel (OLED panel)
 # Updates or appends a KEY="value" entry in ~/vps/etc/global.env, keeping 600.
 global_set() {
-  local chave=$1 valor=$2 arquivo="$ETC_DIR/global.env"
-  mkdir -p "$ETC_DIR"; touch "$arquivo"
-  { grep -vE "^${chave}=" "$arquivo" 2>/dev/null || true; printf '%s="%s"\n' "$chave" "$valor"; } > "$arquivo.tmp"
-  chmod 600 "$arquivo.tmp" && mv "$arquivo.tmp" "$arquivo"
+  local key=$1 value=$2 file="$ETC_DIR/global.env"
+  mkdir -p "$ETC_DIR"; touch "$file"
+  { grep -vE "^${key}=" "$file" 2>/dev/null || true; printf '%s="%s"\n' "$key" "$value"; } > "$file.tmp"
+  chmod 600 "$file.tmp" && mv "$file.tmp" "$file"
 }
 
-# ---------------------------------------------------------------- tela (OLED panel)
-cmd_tela() {
-  local sub="${1:-abrir}"
+# ---------------------------------------------------------------- panel (OLED panel)
+cmd_panel() {
+  local sub="${1:-open}"
+  migrate_legacy_layout >/dev/null 2>&1 || true
   case "$sub" in
-    parar|stop)
-      rm -f "$STATE_DIR/tela.ativo"
-      tela_stop
+    stop|parar)
+      rm -f "$STATE_DIR/panel.enabled"
+      panel_stop
       ok "panel stopped"
       ;;
     status)
       hr
-      if pid_alive "$STATE_DIR/tela.pid"; then
-        printf 'collector: %s\n' "up (pid $(cat "$STATE_DIR/tela.pid" 2>/dev/null))"
+      if pid_alive "$STATE_DIR/panel.pid"; then
+        printf 'collector: %s\n' "up (pid $(cat "$STATE_DIR/panel.pid" 2>/dev/null))"
       else
         printf 'collector: %s\n' "stopped"
       fi
-      printf 'url:      %s\n' "$(tela_url)"
-      if [ -n "${TELA_DOMAIN:-}" ]; then
-        printf 'public:   https://%s/\n' "$TELA_DOMAIN"
+      printf 'url:      %s\n' "$(panel_url)"
+      if [ -n "${PANEL_DOMAIN:-}" ]; then
+        printf 'public:   https://%s/\n' "$PANEL_DOMAIN"
       else
-        printf 'public:   not published (run: vpsctl tela publicar <domain>)\n'
+        printf 'public:   not published (run: vpsctl panel publish <domain>)\n'
       fi
-      if [ -s "$TELA_DIR/stats.json" ]; then
+      if [ -s "$PANEL_DIR/stats.json" ]; then
         printf 'stats:    %s bytes · updated at %s\n' \
-          "$(wc -c < "$TELA_DIR/stats.json" | tr -d ' ')" \
-          "$(date -r "$TELA_DIR/stats.json" '+%H:%M:%S' 2>/dev/null || echo '-')"
+          "$(wc -c < "$PANEL_DIR/stats.json" | tr -d ' ')" \
+          "$(date -r "$PANEL_DIR/stats.json" '+%H:%M:%S' 2>/dev/null || echo '-')"
       else
         printf 'stats:    no reading yet\n'
       fi
       hr
       ;;
-    acesso|access)
-      [ -n "${TELA_DOMAIN:-}" ] || die "not published yet — run: vpsctl tela publicar <domain>"
-      [ -s "$ETC_DIR/tela.code" ] || die "no access code yet — run: vpsctl tela publicar $TELA_DOMAIN"
+    access|acesso)
+      [ -n "${PANEL_DOMAIN:-}" ] || die "not published yet — run: vpsctl panel publish <domain>"
+      [ -s "$ETC_DIR/panel.code" ] || die "no access code yet — run: vpsctl panel publish $PANEL_DOMAIN"
       hr
-      printf 'url:    https://%s/\n' "$TELA_DOMAIN"
-      printf 'code:   %s\n' "$(cat "$ETC_DIR/tela.code")"
-      printf 'file:   %s (chmod 600)\n' "$ETC_DIR/tela.code"
+      printf 'url:    https://%s/\n' "$PANEL_DOMAIN"
+      printf 'code:   %s\n' "$(cat "$ETC_DIR/panel.code")"
+      printf 'file:   %s (chmod 600)\n' "$ETC_DIR/panel.code"
       hr
       ;;
-    publicar|publish)
-      local dominio="${2:-}" gerar_novo=0 codigo_custom=""
+    publish|publicar)
+      local domain="${2:-}" generate_new=0 custom_code=""
       shift 2 2>/dev/null || true
       while [ $# -gt 0 ]; do
         case "$1" in
-          --novo-codigo|--new-code) gerar_novo=1 ;;
-          --codigo|--code) shift; codigo_custom="${1:-}" ;;
+          --new-code|--novo-codigo) generate_new=1 ;;
+          --code|--codigo) shift; custom_code="${1:-}" ;;
         esac
         shift
       done
-      if [ "$dominio" = "off" ] || [ "$dominio" = "remover" ] || [ "$dominio" = "remove" ]; then
-        global_set TELA_DOMAIN ""
+      if [ "$domain" = "off" ] || [ "$domain" = "remove" ] || [ "$domain" = "remover" ]; then
+        global_set PANEL_DOMAIN ""
         load_global
         if [ -n "${TUNNEL_TOKEN:-}" ]; then
           note "tunnel is dashboard-managed: remove the hostname route there"
@@ -1120,70 +1126,70 @@ cmd_tela() {
         ok "public dashboard disabled"
         return 0
       fi
-      [ -n "$dominio" ] || die "usage: vpsctl tela publicar <domain> [--novo-codigo] [--codigo CODE] | off"
-      printf '%s' "$dominio" | grep -qE '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$' || die "invalid domain: $dominio (use lowercase, e.g. vps-fold.example.com)"
+      [ -n "$domain" ] || die "usage: vpsctl panel publish <domain> [--new-code] [--code CODE] | off\n       (legacy: vpsctl tela publicar <domain> [--novo-codigo] [--codigo CODE])"
+      printf '%s' "$domain" | grep -qE '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$' || die "invalid domain: $domain (use lowercase, e.g. vps-fold.example.com)"
       ensure_dirs; mkdir -p "$ETC_DIR"
-      if [ -n "$codigo_custom" ]; then
-        printf '%s\n' "$codigo_custom" > "$ETC_DIR/tela.code"
-      elif [ "$gerar_novo" = 1 ] || [ ! -s "$ETC_DIR/tela.code" ]; then
-        python3 -c 'import secrets; a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; print("-".join("".join(secrets.choice(a) for _ in range(4)) for _ in range(6)))' > "$ETC_DIR/tela.code"
+      if [ -n "$custom_code" ]; then
+        printf '%s\n' "$custom_code" > "$ETC_DIR/panel.code"
+      elif [ "$generate_new" = 1 ] || [ ! -s "$ETC_DIR/panel.code" ]; then
+        python3 -c 'import secrets; a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; print("-".join("".join(secrets.choice(a) for _ in range(4)) for _ in range(6)))' > "$ETC_DIR/panel.code"
       fi
-      chmod 600 "$ETC_DIR/tela.code"
-      global_set TELA_DOMAIN "$dominio"
-      global_set TELA_PORT "${TELA_PORT:-8081}"
+      chmod 600 "$ETC_DIR/panel.code"
+      global_set PANEL_DOMAIN "$domain"
+      global_set PANEL_PORT "${PANEL_PORT:-8081}"
       load_global
-      touch "$STATE_DIR/tela.ativo"
+      touch "$STATE_DIR/panel.enabled"
       # restart the collector so the auth server thread starts with the new code
-      tela_stop
-      tela_start || die "panel collector did not start — see $LOG_DIR/tela.log"
+      panel_stop
+      panel_start || die "panel collector did not start — see $LOG_DIR/panel.log"
       if [ -n "${TUNNEL_TOKEN:-}" ]; then
-        note "tunnel is in dashboard (token) mode: add a public hostname $dominio -> http://127.0.0.1:${TELA_PORT:-8081}"
+        note "tunnel is in dashboard (token) mode: add a public hostname $domain -> http://127.0.0.1:${PANEL_PORT:-8081}"
       elif [ -f "$EDGE_DIR/credentials.json" ]; then
         gen_tunnel_config >/dev/null
-        local saida_dns
-        saida_dns=$(cf tunnel route dns "$TUNNEL_NAME" "$dominio" 2>&1 || true)
-        if printf '%s' "$saida_dns" | grep -qF "$dominio."; then
-          warn "$dominio is outside the tunnel's Cloudflare zone — cloudflared created a different record. Use a subdomain of your zone."
-        elif printf '%s' "$saida_dns" | grep -qiE "Added CNAME|Created CNAME|already configured|route to this tunnel"; then
-          ok "DNS CNAME configured for $dominio"
+        local dns_output
+        dns_output=$(cf tunnel route dns "$TUNNEL_NAME" "$domain" 2>&1 || true)
+        if printf '%s' "$dns_output" | grep -qF "$domain."; then
+          warn "$domain is outside the tunnel's Cloudflare zone — cloudflared created a different record. Use a subdomain of your zone."
+        elif printf '%s' "$dns_output" | grep -qiE "Added CNAME|Created CNAME|already configured|route to this tunnel"; then
+          ok "DNS CNAME configured for $domain"
         else
-          warn "could not confirm the DNS CNAME — create $dominio -> $(cat "$EDGE_DIR/tunnel-id" 2>/dev/null || echo '<tunnel-id>').cfargotunnel.com"
+          warn "could not confirm the DNS CNAME — create $domain -> $(cat "$EDGE_DIR/tunnel-id" 2>/dev/null || echo '<tunnel-id>').cfargotunnel.com"
         fi
         stop_tunnel
         start_tunnel || warn "tunnel did not restart — see $LOG_DIR/cloudflared.log"
       else
         warn "no tunnel configured yet (run: vpsctl edge setup --local)"
       fi
-      ok "public dashboard: https://$dominio/"
-      note "access code: $(cat "$ETC_DIR/tela.code")  (saved in $ETC_DIR/tela.code, chmod 600; show again: vpsctl tela acesso)"
+      ok "public dashboard: https://$domain/"
+      note "access code: $(cat "$ETC_DIR/panel.code")  (saved in $ETC_DIR/panel.code, chmod 600; show again: vpsctl panel access)"
       note "enter the code once per browser; the session cookie lasts 180 days"
       local code=000
       for _ in $(seq 1 15); do
-        code=$(curl -s -m 4 -o /dev/null -w '%{http_code}' "https://$dominio/" 2>/dev/null || echo 000)
+        code=$(curl -s -m 4 -o /dev/null -w '%{http_code}' "https://$domain/" 2>/dev/null || echo 000)
         [ "$code" = "200" ] && break
         sleep 1
       done
       if [ "$code" = "200" ]; then
-        ok "verified: https://$dominio/ -> 200 (login page)"
+        ok "verified: https://$domain/ -> 200 (login page)"
       else
-        note "DNS/route may take a moment — test with: curl -I https://$dominio/"
+        note "DNS/route may take a moment — test with: curl -I https://$domain/"
       fi
       ;;
-    abrir|start|on)
-      tela_start || die "could not start the panel collector"
-      touch "$STATE_DIR/tela.ativo"
-      # ensures the /__vps/tela and /__vps/stats.json routes in Caddyfile (reload is cheap)
+    open|start|on|abrir)
+      panel_start || die "could not start the panel collector"
+      touch "$STATE_DIR/panel.enabled"
+      # ensures the /__vps/panel and /__vps/stats.json routes in Caddyfile (reload is cheap)
       reload_caddy
-      local url; url=$(tela_url)
+      local url; url=$(panel_url)
       ok "panel up at $url"
       note "open in the Fold browser and tap the button (fullscreen + always-on screen)"
       # wait for the first reading so the page does not open empty
-      for _ in $(seq 1 15); do [ -s "$TELA_DIR/stats.json" ] && break; sleep 0.3; done
-      if [ "${2:-}" != "--nao-abrir" ] && command -v termux-open-url >/dev/null 2>&1; then
+      for _ in $(seq 1 15); do [ -s "$PANEL_DIR/stats.json" ] && break; sleep 0.3; done
+      if [ "${2:-}" != "--no-open" ] && [ "${2:-}" != "--nao-abrir" ] && command -v termux-open-url >/dev/null 2>&1; then
         termux-open-url "$url" >/dev/null 2>&1 || true
       fi
       ;;
-    *) die "usage: vpsctl tela [abrir|parar|status|publicar <domain>|acesso]" ;;
+    *) die "usage: vpsctl panel [open|stop|status|publish <domain>|access]  (legacy alias: vpsctl tela ...)" ;;
   esac
 }
 
@@ -1192,9 +1198,9 @@ cmd_help() {
 ${C_BLD}vpsctl${C_RESET} — personal VPS on the Galaxy Z Fold 6
 
 ${C_BLD}Projects${C_RESET}
-  new <name> --tipo node|python|static [--distro debian|ubuntu|ref]
-             [--sem-db] [--sem-redis] [--repo URL]
-  new <name> --imagem <ref> [--porta 80]     runs a Docker/OCI image
+  new <name> --type node|python|static [--distro debian|ubuntu|ref]
+             [--no-db] [--no-redis] [--repo URL]
+  new <name> --image <ref> [--port 80]      runs a Docker/OCI image
   deploy <name>           build + restart
   up|down|restart <name|all>
   logs <name> [-f]
@@ -1212,24 +1218,29 @@ ${C_BLD}Edge (Caddy + Cloudflare)${C_RESET}
 
 ${C_BLD}Public without domain (Tailscale Funnel)${C_RESET}
   edge tailscale          start tailscale and show the login link
-  publico                 show public URLs
-  publico <name> [/route] publish the project at https://<host>.ts.net/<route>
-  privado <name>          take the project off the public internet
-  rapido [<name>|off]     temporary Cloudflare tunnel (no account, random URL)
+  public                  show public URLs
+  public <name> [/route]  publish the project at https://<host>.ts.net/<route>
+  private <name>          take the project off the public internet
+  quick [<name>|off]      temporary Cloudflare tunnel (no account, random URL)
 
 ${C_BLD}Operations${C_RESET}
   doctor                  full diagnostics
-  backup [agora|status|drive]  backup of databases, files and secrets (daily)
-  tela [abrir|parar|status]  local OLED panel: battery, CPU, RAM, services, backup
-  tela publicar <domain> [--novo-codigo] [--codigo CODE] | off
+  backup [now|status|drive|recovery|init]  backup of databases, files and secrets (daily)
+  panel [open|stop|status]  local OLED panel: battery, CPU, RAM, services, backup
+  panel publish <domain> [--new-code] [--code CODE] | off
                           publish the panel on a tunnel hostname (code login)
-  tela acesso             show the public URL and the access code
+  panel access            show the public URL and the access code
   init                    prepare layout
 
+${C_BLD}Portuguese command aliases (kept for compatibility)${C_RESET}
+  publico, privado, rapido, tela; tela abrir|parar|publicar|acesso;
+  backup agora|ver|senha; flags --tipo, --imagem, --porta, --sem-db,
+  --sem-redis, --novo-codigo, --codigo, --nao-abrir
+
 ${C_BLD}Examples${C_RESET}
-  vpsctl new myapp --tipo python --repo https://github.com/you/myapp.git
-  vpsctl new n8n --imagem n8nio/n8n:latest --porta 5678
-  vpsctl publico myapp /myapp        # no domain, fixed public URL
+  vpsctl new myapp --type python --repo https://github.com/you/myapp.git
+  vpsctl new n8n --image n8nio/n8n:latest --port 5678
+  vpsctl public myapp /myapp             # no domain, fixed public URL
   vpsctl expose myapp myapp.example.com  # with your own domain
   vpsctl logs myapp -f
 EOF
@@ -1249,12 +1260,12 @@ case "${1:-help}" in
   cp)      shift; cmd_cp "$@" ;;
   ls|status) cmd_ls ;;
   expose)  shift; cmd_expose "$@" ;;
-  publico|público) shift; cmd_publico "$@" ;;
-  privado) shift; cmd_privado "$@" ;;
-  rapido|rápido) shift; cmd_rapido "$@" ;;
+  public|publico|público) shift; cmd_public "$@" ;;
+  private|privado) shift; cmd_private "$@" ;;
+  quick|rapido|rápido) shift; cmd_quick "$@" ;;
   edge)    shift; cmd_edge "$@" ;;
   backup)  shift; cmd_backup "$@" ;;
-  tela)    shift; cmd_tela "$@" ;;
+  panel|tela) shift; cmd_panel "$@" ;;
   destroy) shift; cmd_destroy "$@" ;;
   doctor)  cmd_doctor ;;
   help|-h|--help) cmd_help ;;

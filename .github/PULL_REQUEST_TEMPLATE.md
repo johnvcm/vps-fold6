@@ -8,7 +8,7 @@
 
 ## How I tested
 
-- [ ] `bash -n` on the scripts and `python3 -m py_compile bin/vps-tela.py`
+- [ ] `bash -n` on the scripts and `python3 -m py_compile bin/vps-panel.py bin/vps-tela.py`
 - [ ] Tested on a real Termux (when touching `vpsctl`/runner/Caddy/dashboard)
 - [ ] `vpsctl doctor` ended with "all good" (when applicable)
 - [ ] OLED dashboard with no clipping/scrolling in the 4 layouts (when applicable)

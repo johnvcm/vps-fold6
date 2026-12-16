@@ -27,8 +27,8 @@ device, compromised Google account) isn't the kit's either.
 
 ## Threat model (summary)
 
-Read [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) §5 and
-[`docs/LICOES.md`](docs/LICOES.md) §7. Points that matter:
+Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §5 and
+[`docs/LESSONS.md`](docs/LESSONS.md) §7. Points that matter:
 
 - **Exposure**: caddy/cloudflared expose only what you publish with
   `vpsctl expose`/`publico`; databases stay on `127.0.0.1` and access is via SSH

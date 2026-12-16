@@ -9,11 +9,11 @@ Security issues follow [`SECURITY.md`](SECURITY.md), not a public issue.
 ## What you can contribute
 
 - **Documentation and recipes**: errors, confusing passages, new examples in
-  `docs/EXEMPLOS.md`, new symptoms in the diagnosis table.
+  `docs/EXAMPLES.md`, new symptoms in the diagnosis table.
 - **Script bugs**: `bin/vpsctl`, `bin/vps-lib.sh`, `bin/vps-runner.sh`,
   `install.sh`, `etc/*`, `examples/*`.
 - **Kit improvements**: new commands, support for another app type, more checks
-  in `vpsctl doctor`, improvements to the OLED dashboard (`bin/vps-tela.*`).
+  in `vpsctl doctor`, improvements to the OLED dashboard (`bin/vps-panel.*`).
 - **Translations**: the repository is in English; wording fixes are welcome.
 
 ## Before opening a PR
@@ -25,7 +25,7 @@ Security issues follow [`SECURITY.md`](SECURITY.md), not a public issue.
             etc/termux-boot-90-vps.sh examples/app-node/start.sh; do
      bash -n "$f"
    done
-   python3 -m py_compile bin/vps-tela.py && rm -rf bin/__pycache__
+   python3 -m py_compile bin/vps-panel.py bin/vps-tela.py && rm -rf bin/__pycache__
    ```
    (the `.github/workflows/checks.yml` workflow repeats this on every push/PR).
 2. **On the device, when possible**: changes to `vpsctl`, runner, or Caddy need
@@ -41,7 +41,7 @@ Security issues follow [`SECURITY.md`](SECURITY.md), not a public issue.
    change gets highlighted under "Changed".
 5. **Commits** in Conventional Commits, in English, imperative mood, with a
    body explaining the *why* (not the *what*). Examples:
-   `fix(backup): ...`, `feat(tela): ...`, `docs(agents): ...`.
+   `fix(backup): ...`, `feat(panel): ...`, `docs(agents): ...`.
    Branches `feat/…`, `fix/…`, `docs/…`; merge into `main` with `--no-ff`.
    The history is the project's decision documentation.
 6. **Small, focused PR**: one topic per PR. Describe the problem, what
@@ -57,7 +57,7 @@ Security issues follow [`SECURITY.md`](SECURITY.md), not a public issue.
   data source disappears — degrade with `null` and keep going.
 - **HTML/CSS** of the dashboard: pure black for OLED, no external dependencies, no
   `fetch` outside the local host. Test at 360×780, 412×968, 673×841, and
-  841×673 (see `docs/LICOES.md` §8 for measuring tips).
+  841×673 (see `docs/LESSONS.md` §8 for measuring tips).
 - **Docs**: English, direct sentences, `symptom → cause → fix`.
   Keep the "what actually broke" tone instead of theory.
 
@@ -68,5 +68,5 @@ Security issues follow [`SECURITY.md`](SECURITY.md), not a public issue.
 - Commits on `main` via `--no-ff` merges of topic branches.
 - Tags `vX.Y.Z` mark versions that ran on the device; `CHANGELOG.md` records
   each one.
-- `docs/AGENTES.md` is a contract for AI agents operating the kit — if you
+- `docs/AGENTS.md` is a contract for AI agents operating the kit — if you
   change an invariant, change the document too.

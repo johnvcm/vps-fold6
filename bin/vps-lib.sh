@@ -15,7 +15,7 @@ STATE_DIR="$VPS_HOME/state"
 EDGE_DIR="$VPS_HOME/edge"
 ETC_DIR="$VPS_HOME/etc"
 BACKUP_DIR="$VPS_HOME/backups"
-TELA_DIR="$VPS_HOME/tela"
+PANEL_DIR="$VPS_HOME/panel"
 
 PD_PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 ROOTFS_BASE="$PD_PREFIX/var/lib/proot-distro/containers"
@@ -52,8 +52,10 @@ load_global() {
   # direct access (port forward): HTTPS on 8443, because Android does not open <1024
   : "${EDGE_HTTPS_PORT:=8443}"
   # daily backup
-  : "${BACKUP_HORA:=3}"          # local hour (0-23) when the backup should run
-  : "${BACKUP_DIAS:=14}"         # .tgz mode retention (without restic)
+  # English names are canonical; the legacy Portuguese names are still read
+  # from older global.env files / restored backups.
+  : "${BACKUP_HOUR:=${BACKUP_HORA:-3}}"    # local hour (0-23) when the backup should run
+  : "${BACKUP_DAYS:=${BACKUP_DIAS:-14}}"   # .tgz mode retention (without restic)
   # restic: deduplicated snapshots. E.g.: rclone:gdrive:backups/fold6
   : "${RESTIC_REPOSITORY:=}"
   : "${RESTIC_KEEP_DAILY:=7}"
@@ -64,9 +66,9 @@ load_global() {
   # without going through Caddy by path.
   : "${EXTRA_HOSTS:=}"
   # Public status dashboard: hostname exposed by the tunnel and the loopback
-  # port where vps-tela.py serves the code-protected page + stats.json.
-  : "${TELA_DOMAIN:=}"
-  : "${TELA_PORT:=8081}"
+  # port where vps-panel.py serves the code-protected page + stats.json.
+  : "${PANEL_DOMAIN:=${TELA_DOMAIN:-}}"
+  : "${PANEL_PORT:=${TELA_PORT:-8081}}"
   # Where to store the recovery copy (repository password + instructions).
   # Stays OUTSIDE the restic repository, in its own directory.
   : "${BACKUP_RECOVERY_REMOTE:=}"
@@ -76,9 +78,9 @@ load_global() {
   export DEFAULT_DISTRO EDGE_HTTP_PORT EDGE_HTTPS_PORT TUNNEL_TOKEN TUNNEL_NAME \
          RCLONE_REMOTE EDGE_ENABLED APP_PORT_BASE TZ_APP PG_PORT REDIS_PORT \
          EDGE_TLS_HOST EDGE_TLS_CERT EDGE_TLS_KEY \
-         BACKUP_HORA BACKUP_DIAS RESTIC_REPOSITORY \
+         BACKUP_HOUR BACKUP_DAYS RESTIC_REPOSITORY \
          RESTIC_KEEP_DAILY RESTIC_KEEP_WEEKLY RESTIC_KEEP_MONTHLY \
-         BACKUP_RECOVERY_REMOTE EXTRA_HOSTS TELA_DOMAIN TELA_PORT
+         BACKUP_RECOVERY_REMOTE EXTRA_HOSTS PANEL_DOMAIN PANEL_PORT
 }
 
 # ------------------------------------------------------------------ native databases
@@ -111,7 +113,7 @@ pg_configure() {
   # On Android there is no writable /tmp: the socket must go to $PREFIX/tmp,
   # otherwise postgres dies with `could not create lock file "/tmp/.s.PGSQL.5432.lock"`.
   mkdir -p "$sock" 2>/dev/null || true
-  if grep -q 'kit vps-fold6' "$conf"; then
+  if grep -qE 'kit vps-fold6|vps-fold6 kit' "$conf"; then
     # already configured before: just ensure the values are right (idempotent,
     # including clusters created by older versions of the kit)
     sed -i "s|^listen_addresses *=.*|listen_addresses = '127.0.0.1'|" "$conf"
@@ -121,7 +123,7 @@ pg_configure() {
     return 0
   fi
   {
-    printf '\n# --- configurado pelo kit vps-fold6 ---\n'
+    printf '\n# --- configured by vps-fold6 kit ---\n'
     printf "listen_addresses = '127.0.0.1'\n"
     printf 'port = %s\n' "$PG_PORT"
     printf "unix_socket_directories = '%s'\n" "$sock"
@@ -182,31 +184,31 @@ redis_next_db() {
 
 # creates the project user + database and prints DATABASE_URL
 db_create_project() {
-  local nome=$1 user db pass idx
-  user="$nome"; db="${nome}db"
+  local name=$1 user db pass idx
+  user="$name"; db="${name}db"
   pg_ensure || return 1
   pass=$(openssl rand -hex 16 2>/dev/null || od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
   pg_role_exists "$user" || psql_admin "CREATE ROLE \"$user\" LOGIN" >/dev/null
   psql_admin "ALTER ROLE \"$user\" WITH LOGIN PASSWORD '$pass'" >/dev/null
   pg_db_exists "$db" || psql_admin "CREATE DATABASE \"$db\" OWNER \"$user\"" >/dev/null
   idx=$(redis_next_db)
-  set_meta "$nome" PG_DB "$db"
-  set_meta "$nome" PG_USER "$user"
-  set_meta "$nome" PG_PASS "$pass"
-  set_meta "$nome" REDIS_DB "$idx"
+  set_meta "$name" PG_DB "$db"
+  set_meta "$name" PG_USER "$user"
+  set_meta "$name" PG_PASS "$pass"
+  set_meta "$name" REDIS_DB "$idx"
   printf 'postgresql://%s:%s@127.0.0.1:%s/%s' "$user" "$pass" "$PG_PORT" "$db"
 }
 
-# writes /etc/vps/banco.env inside the project rootfs
-write_banco_env() {
-  local nome=$1 rf=$2 db user pass idx
-  db=$(get_meta "$nome" PG_DB || true)
+# writes /etc/vps/db.env inside the project rootfs
+write_db_env() {
+  local name=$1 rf=$2 db user pass idx
+  db=$(get_meta "$name" PG_DB || true)
   [ -n "$db" ] || return 0
-  user=$(get_meta "$nome" PG_USER || true)
-  pass=$(get_meta "$nome" PG_PASS || true)
-  idx=$(get_meta "$nome" REDIS_DB || true)
+  user=$(get_meta "$name" PG_USER || true)
+  pass=$(get_meta "$name" PG_PASS || true)
+  idx=$(get_meta "$name" REDIS_DB || true)
   mkdir -p "$rf/etc/vps"
-  cat > "$rf/etc/vps/banco.env" <<EOF
+  cat > "$rf/etc/vps/db.env" <<EOF
 DATABASE_URL=postgresql://$user:$pass@127.0.0.1:$PG_PORT/$db
 PGHOST=127.0.0.1
 PGPORT=$PG_PORT
@@ -215,13 +217,15 @@ PGPASSWORD=$pass
 PGDATABASE=$db
 REDIS_URL=redis://127.0.0.1:$REDIS_PORT/${idx:-0}
 EOF
-  chmod 600 "$rf/etc/vps/banco.env"
+  chmod 600 "$rf/etc/vps/db.env"
+  # backward compatibility: old scaffold/templates source /etc/vps/banco.env
+  ln -sf db.env "$rf/etc/vps/banco.env" 2>/dev/null || true
 }
 
 db_drop_project() {
-  local nome=$1 db user
-  db=$(get_meta "$nome" PG_DB || true)
-  user=$(get_meta "$nome" PG_USER || true)
+  local name=$1 db user
+  db=$(get_meta "$name" PG_DB || true)
+  user=$(get_meta "$name" PG_USER || true)
   pg_running || return 0
   [ -n "$db" ] && { psql_admin "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" >/dev/null 2>&1 \
       || psql_admin "DROP DATABASE IF EXISTS \"$db\"" >/dev/null 2>&1; }
@@ -238,31 +242,128 @@ pd_v5() { proot-distro ps -q >/dev/null 2>&1; }
 # --------------------------------------------------------------------- metadata
 list_apps() { ls -1 "$APPS_DIR" 2>/dev/null | grep -v '^\.' || true; }
 
+# meta.env keys are English now; older installs/backups use these Portuguese
+# names (read with fallback).
+_meta_legacy_key() {
+  case "$1" in
+    NAME) echo "NOME" ;;
+    TYPE) echo "TIPO" ;;
+    CREATED) echo "CRIADO" ;;
+    IMAGE) echo "IMAGEM" ;;
+    *) echo "" ;;
+  esac
+}
+
 get_meta() {
-  local f="$APPS_DIR/$1/meta.env"
+  local f="$APPS_DIR/$1/meta.env" key="$2" legacy value
   [ -f "$f" ] || return 1
-  grep -E "^$2=" "$f" 2>/dev/null | head -n1 | cut -d= -f2-
+  value=$(grep -E "^$key=" "$f" 2>/dev/null | head -n1 | cut -d= -f2-)
+  if [ -z "$value" ]; then
+    legacy=$(_meta_legacy_key "$key")
+    if [ -n "$legacy" ]; then
+      value=$(grep -E "^$legacy=" "$f" 2>/dev/null | head -n1 | cut -d= -f2-)
+    fi
+  fi
+  # old TYPE value: imagem -> image
+  if [ "$key" = "TYPE" ] && [ "$value" = "imagem" ]; then
+    value="image"
+  fi
+  printf '%s\n' "$value"
+  [ -n "$value" ]
 }
 
 set_meta() {
-  local f="$APPS_DIR/$1/meta.env" k="$2" v="$3" tmp
+  local f="$APPS_DIR/$1/meta.env" k="$2" v="$3" tmp legacy
   mkdir -p "$APPS_DIR/$1"
   touch "$f"
   tmp="$f.tmp"
+  legacy=$(_meta_legacy_key "$k")
   # no sed: avoids GNU/BSD differences and issues with special characters
-  awk -v k="$k" -v v="$v" '
+  awk -v k="$k" -v v="$v" -v legacy="$legacy" '
     BEGIN { done = 0 }
     $0 ~ "^" k "=" { print k "=" v; done = 1; next }
+    legacy != "" && $0 ~ "^" legacy "=" { next }
     { print }
     END { if (!done) print k "=" v }
   ' "$f" > "$tmp" && mv "$tmp" "$f"
+}
+
+# Rewrites an old meta.env (NOME/TIPO/CRIADO/IMAGEM, TIPO=imagem) into the
+# English keys. Idempotent; used by migrate_legacy_layout.
+migrate_meta_file() {
+  local f="$1" tmp
+  [ -f "$f" ] || return 0
+  tmp="$f.tmp"
+  awk '
+    /^NOME=/    { print "NAME=" substr($0, 6); next }
+    /^TIPO=/    { v = substr($0, 6); if (v == "imagem") v = "image"; print "TYPE=" v; next }
+    /^IMAGEM=/  { print "IMAGE=" substr($0, 8); next }
+    /^CRIADO=/  { print "CREATED=" substr($0, 8); next }
+    { print }
+  ' "$f" > "$tmp" && mv "$tmp" "$f"
+}
+
+# Migrates old on-disk names/layout from the Portuguese releases so existing
+# installs and restored backups keep working. Safe to call repeatedly.
+migrate_legacy_layout() {
+  ensure_dirs
+  local app f rf
+  # global.env config keys (portable rewrite, no sed -i)
+  if [ -f "$ETC_DIR/global.env" ] && \
+     grep -qE '^(BACKUP_HORA|BACKUP_DIAS|TELA_DOMAIN|TELA_PORT)=' "$ETC_DIR/global.env"; then
+    local g="$ETC_DIR/global.env" line tmpg="$ETC_DIR/global.env.tmp"
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        BACKUP_HORA=*)  line="BACKUP_HOUR=${line#*=}" ;;
+        BACKUP_DIAS=*)  line="BACKUP_DAYS=${line#*=}" ;;
+        TELA_DOMAIN=*)  line="PANEL_DOMAIN=${line#*=}" ;;
+        TELA_PORT=*)    line="PANEL_PORT=${line#*=}" ;;
+      esac
+      printf '%s\n' "$line"
+    done < "$g" > "$tmpg" && mv "$tmpg" "$g"
+    chmod 600 "$g" 2>/dev/null || true
+  fi
+  # meta.env keys
+  for app in $(list_apps); do
+    migrate_meta_file "$APPS_DIR/$app/meta.env"
+  done
+  # runtime state files
+  [ -f "$STATE_DIR/backup.ultimo" ] && mv -f "$STATE_DIR/backup.ultimo" "$STATE_DIR/backup.last" 2>/dev/null || true
+  [ -f "$STATE_DIR/backup.ok.remoto" ] && mv -f "$STATE_DIR/backup.ok.remoto" "$STATE_DIR/backup.ok.remote" 2>/dev/null || true
+  [ -f "$STATE_DIR/backup.falha" ] && mv -f "$STATE_DIR/backup.falha" "$STATE_DIR/backup.failed" 2>/dev/null || true
+  [ -f "$STATE_DIR/tela.ativo" ] && mv -f "$STATE_DIR/tela.ativo" "$STATE_DIR/panel.enabled" 2>/dev/null || true
+  if [ -f "$STATE_DIR/tela.pid" ] && [ ! -f "$STATE_DIR/panel.pid" ]; then
+    mv -f "$STATE_DIR/tela.pid" "$STATE_DIR/panel.pid" 2>/dev/null || true
+  fi
+  [ -f "$STATE_DIR/tela.try" ] && mv -f "$STATE_DIR/tela.try" "$STATE_DIR/panel.try" 2>/dev/null || true
+  if [ -d "$VPS_HOME/tela" ] && [ ! -d "$PANEL_DIR" ]; then
+    mv "$VPS_HOME/tela" "$PANEL_DIR" 2>/dev/null || true
+  fi
+  [ -f "$ETC_DIR/tela.code" ] && [ ! -f "$ETC_DIR/panel.code" ] && mv "$ETC_DIR/tela.code" "$ETC_DIR/panel.code" 2>/dev/null || true
+  if [ -f "$LOG_DIR/tela-auth.log" ] && [ ! -f "$LOG_DIR/panel-auth.log" ]; then
+    mv "$LOG_DIR/tela-auth.log" "$LOG_DIR/panel-auth.log" 2>/dev/null || true
+  fi
+  # inside containers: /etc/vps/banco.env -> db.env (+ legacy symlink)
+  for app in $(list_apps); do
+    [ "$(get_meta "$app" TYPE)" = "static" ] && continue
+    [ "$(get_meta "$app" TYPE)" = "image" ] && continue
+    rf=$(rootfs_of "$app")
+    [ -d "$rf/etc/vps" ] || continue
+    if [ -f "$rf/etc/vps/banco.env" ] && [ ! -e "$rf/etc/vps/db.env" ]; then
+      mv "$rf/etc/vps/banco.env" "$rf/etc/vps/db.env" 2>/dev/null || true
+      ln -sf db.env "$rf/etc/vps/banco.env" 2>/dev/null || true
+    fi
+    [ -f "$rf/etc/vps/provisionado" ] && [ ! -e "$rf/etc/vps/provisioned" ] && \
+      mv "$rf/etc/vps/provisionado" "$rf/etc/vps/provisioned" 2>/dev/null || true
+  done
+  return 0
 }
 
 # Reads a key from app.env. For projects with a rootfs, the file lives inside
 # the container (/srv/app.env); static sites and images keep it on the Termux side.
 get_app_env() {
   local f
-  if [ -f "$(rootfs_of "$1")/srv/app.env" ] && [ "$(get_meta "$1" TIPO)" != "imagem" ]; then
+  if [ -f "$(rootfs_of "$1")/srv/app.env" ] && [ "$(get_meta "$1" TYPE)" != "image" ]; then
     f="$(rootfs_of "$1")/srv/app.env"
   elif [ -f "$APPS_DIR/$1/app.env" ]; then
     f="$APPS_DIR/$1/app.env"
@@ -293,7 +394,7 @@ env_line() {
 
 # project app.env (user-editable path)
 app_env_path() {
-  if [ "$(get_meta "$1" TIPO)" = "static" ] || [ "$(get_meta "$1" TIPO)" = "imagem" ]; then
+  if [ "$(get_meta "$1" TYPE)" = "static" ] || [ "$(get_meta "$1" TYPE)" = "image" ]; then
     echo "$APPS_DIR/$1/app.env"
   else
     echo "$(rootfs_of "$1")/srv/app.env"
@@ -375,7 +476,7 @@ ts_ensure() {
 # work: it would receive "/x" without knowing which project it belongs to.
 funnel_sync() {
   ts_ready || { warn "tailscale is not logged in — run: vpsctl edge tailscale"; return 1; }
-  local name path port alvo out rc link="" falta=0
+  local name path port target out rc link="" missing=0
   # clears old routes (the old "off" form may not exist; ignore it)
   timeout 20 "$TS_BIN" --socket="$TS_SOCK" funnel --bg 443 off >/dev/null 2>&1 || true
 
@@ -390,22 +491,22 @@ funnel_sync() {
       continue
     fi
     # static sites are served by their own caddy on the same port (see start_static)
-    alvo="http://127.0.0.1:$port"
+    target="http://127.0.0.1:$port"
 
     # `timeout` because the CLI waits when Funnel is not enabled
     # in the tailnet — without it, the command hangs forever.
-    out=$(timeout 30 "$TS_BIN" --socket="$TS_SOCK" funnel --bg --set-path "$path" "$alvo" 2>&1)
+    out=$(timeout 30 "$TS_BIN" --socket="$TS_SOCK" funnel --bg --set-path "$path" "$target" 2>&1)
     rc=$?
     case "$out" in
       *"not enabled"*|*"not available"*)
-        falta=1
+        missing=1
         link=$(printf '%s' "$out" | grep -oE 'https://login\.tailscale\.com/[^ ]+' | head -1)
         break ;;
     esac
     [ "$rc" = 0 ] || warn "failed to publish $name at $path: $(printf '%s' "$out" | head -1)"
   done
 
-  if [ "$falta" = 1 ]; then
+  if [ "$missing" = 1 ]; then
     warn "Funnel is not enabled in this tailnet"
     echo
     if [ -n "$link" ]; then
@@ -474,11 +575,11 @@ quick_url() {
 quick_running() { pid_alive "$QUICK_PID"; }
 
 quick_start() {
-  local porta=$1 url="" i
+  local port=$1 url="" i
   [ -x "$EDGE_DIR/bin/cloudflared" ] || { warn "cloudflared not installed (bash install.sh)"; return 1; }
   quick_running && { quick_url; return 0; }
   : > "$QUICK_LOG"
-  cf_bg "$QUICK_LOG" tunnel --url "http://127.0.0.1:$porta" --no-autoupdate > "$QUICK_PID"
+  cf_bg "$QUICK_LOG" tunnel --url "http://127.0.0.1:$port" --no-autoupdate > "$QUICK_PID"
   for i in $(seq 1 45); do
     sleep 1
     url=$(quick_url)
@@ -541,7 +642,7 @@ stop_pidfile() {
 # A single listener (:PORT) routing by Host. No port ambiguity in the
 # site address, and no dependence on a header coming from the tunnel.
 gen_caddyfile() {
-  local out="$EDGE_DIR/Caddyfile" name domain port tipo m cpath
+  local out="$EDGE_DIR/Caddyfile" name domain port type m cpath
   local acme_dir="$ETC_DIR/acme" tls_host tls_cert tls_key tls_line
   mkdir -p "$acme_dir"
 
@@ -566,7 +667,7 @@ gen_caddyfile() {
 			roll_size 10mb
 			roll_keep 3
 		}
-		# json: the panel (vpsctl tela) reads the access log to count usage per project
+		# json: the panel (vpsctl panel) reads the access log to count usage per project
 		format json
 	}
 }
@@ -574,7 +675,7 @@ gen_caddyfile() {
 # Routes common to internal HTTP (:8080) and direct HTTPS (:8443).
 # The same set is used in both because the no-domain mode (Funnel) points
 # straight to the project port, and direct/LAN mode uses these paths.
-(rotas) {
+(routes) {
 	encode zstd gzip
 
 	# local health check (used by: vpsctl doctor)
@@ -583,29 +684,36 @@ gen_caddyfile() {
 		respond "ok" 200
 	}
 
-	# local OLED panel (vpsctl tela): page and stats.json generated by the collector.
+	# local OLED panel (vpsctl panel): page and stats.json generated by the collector.
 	# Only exists on :8080/:8443 from localhost and the tailnet (the guard blocks the LAN)
 	# — it is not a domain route.
-	@tela_redir path /__vps/tela
-	handle @tela_redir {
-		redir * /__vps/tela/ 308
+	# /__vps/panel/ is canonical; /__vps/tela/ is kept as a legacy alias so
+	# existing home-screen shortcuts and bookmarks keep working.
+	@panel_redir path /__vps/panel /__vps/tela
+	handle @panel_redir {
+		redir * /__vps/panel/ 308
 	}
-	@tela_manifest path /__vps/tela/manifest.webmanifest
-	handle @tela_manifest {
-		root * $TELA_DIR
+	@panel_manifest path /__vps/panel/manifest.webmanifest /__vps/tela/manifest.webmanifest
+	handle @panel_manifest {
+		root * $PANEL_DIR
 		rewrite * /manifest.webmanifest
 		header Content-Type "application/manifest+json; charset=utf-8"
 		header Cache-Control "no-store"
 		file_server
 	}
-	handle_path /__vps/tela/* {
-		root * $TELA_DIR
+	handle_path /__vps/panel/* {
+		root * $PANEL_DIR
 		header Cache-Control "no-store"
 		file_server
 	}
-	@tela_stats path /__vps/stats.json
-	handle @tela_stats {
-		root * $TELA_DIR
+	handle_path /__vps/tela/* {
+		root * $PANEL_DIR
+		header Cache-Control "no-store"
+		file_server
+	}
+	@panel_stats path /__vps/stats.json
+	handle @panel_stats {
+		root * $PANEL_DIR
 		rewrite * /stats.json
 		header Cache-Control "no-store"
 		file_server
@@ -621,7 +729,7 @@ EOF
       [ "$(get_meta "$name" ENABLED)" = "1" ] || continue
       domain=$(get_meta "$name" DOMAIN || true)
       port=$(get_meta "$name" PORT || true)
-      tipo=$(get_meta "$name" TIPO || true)
+      type=$(get_meta "$name" TYPE || true)
       cpath=$(get_meta "$name" PATH 2>/dev/null || true)
 
       if [ -n "$domain" ]; then
@@ -629,11 +737,11 @@ EOF
         m="@$(printf '%s' "$name" | tr '-' '_')"
         cat <<EOF
 
-	# ---- $name ($tipo) by domain: $domain ------------------------------
+	# ---- $name ($type) by domain: $domain ------------------------------
 	$m host $domain
 	handle $m {
 EOF
-        if [ "$tipo" = "static" ]; then
+        if [ "$type" = "static" ]; then
           cat <<EOF
 		root * $APPS_DIR/$name/site
 		try_files {path} /index.html
@@ -658,13 +766,13 @@ EOF
       if [ -n "$cpath" ]; then
         cat <<EOF
 
-	# ---- $name ($tipo) by path: $cpath -------------------------------
+	# ---- $name ($type) by path: $cpath -------------------------------
 	handle $cpath {
 		redir * $cpath/ 308
 	}
 	handle_path $cpath/* {
 EOF
-        if [ "$tipo" = "static" ]; then
+        if [ "$type" = "static" ]; then
           cat <<EOF
 		root * $APPS_DIR/$name/site
 		try_files {path} /index.html
@@ -699,9 +807,9 @@ EOF
 http://:$EDGE_HTTP_PORT {
 	log
 	route {
-		@fora not remote_ip 127.0.0.1/32 ::1/128 100.64.0.0/10 fd7a:115c:a1e0::/48
-		respond @fora "restricted access: use the tailnet or the public domain" 403
-		import rotas
+		@denied not remote_ip 127.0.0.1/32 ::1/128 100.64.0.0/10 fd7a:115c:a1e0::/48
+		respond @denied "restricted access: use the tailnet or the public domain" 403
+		import routes
 	}
 }
 
@@ -710,9 +818,9 @@ https://:$EDGE_HTTPS_PORT {
 	$tls_line
 	log
 	route {
-		@fora not remote_ip 127.0.0.1/32 ::1/128 100.64.0.0/10 fd7a:115c:a1e0::/48
-		respond @fora "restricted access: use the tailnet or the public domain" 403
-		import rotas
+		@denied not remote_ip 127.0.0.1/32 ::1/128 100.64.0.0/10 fd7a:115c:a1e0::/48
+		respond @denied "restricted access: use the tailnet or the public domain" 403
+		import routes
 	}
 }
 EOF
@@ -744,19 +852,19 @@ gen_tunnel_config() {
       echo "      connectTimeout: 30s"
       echo "      disableChunkedEncoding: false"
     done
-    # public status dashboard: tunnel -> the loopback auth server in vps-tela.py
-    if [ -n "${TELA_DOMAIN:-}" ]; then
-      echo "  - hostname: $TELA_DOMAIN"
-      echo "    service: http://127.0.0.1:${TELA_PORT:-8081}"
+    # public status dashboard: tunnel -> the loopback auth server in vps-panel.py
+    if [ -n "${PANEL_DOMAIN:-}" ]; then
+      echo "  - hostname: $PANEL_DOMAIN"
+      echo "    service: http://127.0.0.1:${PANEL_PORT:-8081}"
       echo "    originRequest:"
       echo "      connectTimeout: 30s"
     fi
     # extra hosts: "auth.domain=9004" -> straight to the app port
     for par in ${EXTRA_HOSTS:-}; do
-      local host=${par%%=*} porta=${par##*=}
-      [ -n "$host" ] && [ -n "$porta" ] && [ "$host" != "$porta" ] || continue
+      local host=${par%%=*} port=${par##*=}
+      [ -n "$host" ] && [ -n "$port" ] && [ "$host" != "$port" ] || continue
       echo "  - hostname: $host"
-      echo "    service: http://127.0.0.1:$porta"
+      echo "    service: http://127.0.0.1:$port"
       echo "    originRequest:"
       echo "      connectTimeout: 30s"
     done
@@ -789,46 +897,48 @@ reload_caddy() {
   return 0
 }
 
-# ------------------------------------------------------------------ OLED panel (tela)
-# The collector (vps-tela.py) writes stats.json every 2 s; Caddy serves the page
-# at /__vps/tela/ and the JSON at /__vps/stats.json, only on the edge local address.
-tela_url() {
-  local porta="${EDGE_HTTP_PORT:-8080}"
-  printf 'http://127.0.0.1:%s/__vps/tela/' "$porta"
+# ------------------------------------------------------------------ OLED panel
+# The collector (vps-panel.py) writes stats.json every 2 s; Caddy serves the page
+# at /__vps/panel/ (legacy alias /__vps/tela/) and the JSON at /__vps/stats.json,
+# only on the edge local address.
+panel_url() {
+  local port="${EDGE_HTTP_PORT:-8080}"
+  printf 'http://127.0.0.1:%s/__vps/panel/' "$port"
 }
 
-tela_start() {
+panel_start() {
   ensure_dirs
-  mkdir -p "$TELA_DIR"
-  [ -f "$VPS_HOME/bin/vps-tela.html" ] && cp "$VPS_HOME/bin/vps-tela.html" "$TELA_DIR/index.html"
-  pid_alive "$STATE_DIR/tela.pid" && return 0
+  migrate_legacy_layout >/dev/null 2>&1 || true
+  mkdir -p "$PANEL_DIR"
+  [ -f "$VPS_HOME/bin/vps-panel.html" ] && cp "$VPS_HOME/bin/vps-panel.html" "$PANEL_DIR/index.html"
+  pid_alive "$STATE_DIR/panel.pid" && return 0
   command -v python3 >/dev/null 2>&1 || { warn "python3 missing (pkg install python)"; return 1; }
-  TELA_PORT="${TELA_PORT:-8081}" setsid nohup python3 "$VPS_HOME/bin/vps-tela.py" >> "$LOG_DIR/tela.log" 2>&1 </dev/null &
-  echo $! > "$STATE_DIR/tela.pid"
+  PANEL_PORT="${PANEL_PORT:-8081}" setsid nohup python3 "$VPS_HOME/bin/vps-panel.py" >> "$LOG_DIR/panel.log" 2>&1 </dev/null &
+  echo $! > "$STATE_DIR/panel.pid"
   sleep 1
-  if ! pid_alive "$STATE_DIR/tela.pid"; then
-    warn "panel collector did not start — see $LOG_DIR/tela.log"
+  if ! pid_alive "$STATE_DIR/panel.pid"; then
+    warn "panel collector did not start — see $LOG_DIR/panel.log"
     return 1
   fi
 }
 
-tela_stop() {
-  stop_pidfile "$STATE_DIR/tela.pid"
+panel_stop() {
+  stop_pidfile "$STATE_DIR/panel.pid"
 }
 
 # cloudflared runs as a child of proot: killing only the wrapper pid in the
 # state file leaves the real cloudflared alive and connected (orphan), and a
 # new start then adds a second connector with an old config. Kill them all.
 _kill_tunnel_procs() {
-  local sinal=$1 pid linha
-  while read -r pid linha; do
+  local signal=$1 pid line
+  while read -r pid line; do
     [ -n "$pid" ] || continue
-    case "$linha" in
+    case "$line" in
       *"$CF_BIN"*"tunnel"*"--config"*)
-        case "$linha" in
+        case "$line" in
           *bash*|*grep*) continue ;;
         esac
-        kill "-$sinal" "$pid" 2>/dev/null || true
+        kill "-$signal" "$pid" 2>/dev/null || true
         ;;
     esac
   done < <(ps -A -o pid,args 2>/dev/null | tail -n +2)
@@ -871,15 +981,15 @@ start_tunnel() {
 
 # ------------------------------------------------------------------ projects
 start_project() {
-  local name=$1 alias tipo
+  local name=$1 alias type
   alias=$(container_of "$name")
   pid_alive "$STATE_DIR/$name.pid" && return 0
-  tipo=$(get_meta "$name" TIPO)
+  type=$(get_meta "$name" TYPE)
 
   # Static has no container: it is served by Caddy itself, on a port of its
   # own. That way Funnel (which strips the path prefix) can point straight
   # to that port, and the project keeps the SPA fallback (try_files).
-  if [ "$tipo" = "static" ]; then
+  if [ "$type" = "static" ]; then
     start_static "$name"
     return $?
   fi
@@ -888,7 +998,7 @@ start_project() {
 
   info "starting $name"
 
-  if [ "$tipo" = "imagem" ]; then
+  if [ "$type" = "image" ]; then
     # Docker/OCI image: runs the entrypoint defined by the image itself.
     local args envs binds b e opts=()
     args=$(get_app_env "$name" IMAGE_ARGS  || true)
@@ -915,7 +1025,7 @@ stop_project() {
   alias=$(container_of "$name")
   info "stopping $name"
   # kills the whole container tree (proot-distro 5)
-  [ "$(get_meta "$name" TIPO 2>/dev/null)" = "static" ] || proot-distro kill "$alias" >/dev/null 2>&1 || true
+  [ "$(get_meta "$name" TYPE 2>/dev/null)" = "static" ] || proot-distro kill "$alias" >/dev/null 2>&1 || true
   stop_pidfile "$STATE_DIR/$name.pid"
   return 0
 }
@@ -925,7 +1035,7 @@ start_static() {
   local name=$1 port cfg
   port=$(get_meta "$name" PORT 2>/dev/null || true)
   if [ -z "$port" ]; then
-    warn "$name (static) has no port — recreate with: vpsctl new $name --tipo static"
+    warn "$name (static) has no port — recreate with: vpsctl new $name --type static"
     return 1
   fi
   pid_alive "$STATE_DIR/$name.pid" && return 0
@@ -954,9 +1064,9 @@ EOF
 }
 
 restart_project() {
-  local name=$1 tipo
-  tipo=$(get_meta "$name" TIPO)
-  if [ "$tipo" = "imagem" ]; then
+  local name=$1 type
+  type=$(get_meta "$name" TYPE)
+  if [ "$type" = "image" ]; then
     stop_project "$name"
     start_project "$name"
     return $?
@@ -989,19 +1099,19 @@ load_global
 # ------------------------------------------------------------------ backup
 # One backup per day, triggered by the watchdog (does not depend on cron, which
 # on Android dies with the app if there is no wake-lock).
-BACKUP_MARCA="$STATE_DIR/backup.ultimo"
+BACKUP_MARK="$STATE_DIR/backup.last"
 BACKUP_OK_LOCAL="$STATE_DIR/backup.ok.local"
-BACKUP_OK_REMOTO="$STATE_DIR/backup.ok.remoto"
-BACKUP_FALHA="$STATE_DIR/backup.falha"
+BACKUP_OK_REMOTE="$STATE_DIR/backup.ok.remote"
+BACKUP_FAILURE="$STATE_DIR/backup.failed"
 
-backup_ultimo_dia() { cat "$BACKUP_MARCA" 2>/dev/null || echo ""; }
+backup_last_day() { cat "$BACKUP_MARK" 2>/dev/null || echo ""; }
 
-backup_devido() {
-  local hoje; hoje=$(date +%Y-%m-%d)
-  local hora; hora=$(date +%H)
-  [ "$(backup_ultimo_dia)" = "$hoje" ] && return 1
+backup_due() {
+  local today; today=$(date +%Y-%m-%d)
+  local hour; hour=$(date +%H)
+  [ "$(backup_last_day)" = "$today" ] && return 1
   # 10# prevents "08" from being read as octal
-  [ $((10#$hora)) -ge $((10#$BACKUP_HORA)) ]
+  [ $((10#$hour)) -ge $((10#$BACKUP_HOUR)) ]
 }
 
 RESTIC_PASS="$ETC_DIR/restic.pass"
@@ -1024,16 +1134,16 @@ backup_restic() {
   cp "$EDGE_DIR/Caddyfile" "$stage/Caddyfile" 2>/dev/null || true
   cp "$EDGE_DIR/cloudflared.yml" "$stage/cloudflared.yml" 2>/dev/null || true
   cp "$EDGE_DIR/tunnel-id" "$stage/tunnel-id" 2>/dev/null || true
-  mkdir -p "$stage/segredos"
-  cp "$HOME/.cloudflared/cert.pem" "$stage/segredos/" 2>/dev/null || true
-  cp "$HOME/.ts/tailscaled.state" "$stage/segredos/tailscaled.state" 2>/dev/null || true
-  cp "$HOME/.ssh/id_ed25519" "$HOME/.ssh/id_ed25519.pub" "$HOME/.ssh/authorized_keys" "$stage/segredos/" 2>/dev/null || true
-  cp "$EDGE_DIR/credentials.json" "$stage/segredos/" 2>/dev/null || true
+  mkdir -p "$stage/secrets"
+  cp "$HOME/.cloudflared/cert.pem" "$stage/secrets/" 2>/dev/null || true
+  cp "$HOME/.ts/tailscaled.state" "$stage/secrets/tailscaled.state" 2>/dev/null || true
+  cp "$HOME/.ssh/id_ed25519" "$HOME/.ssh/id_ed25519.pub" "$HOME/.ssh/authorized_keys" "$stage/secrets/" 2>/dev/null || true
+  cp "$EDGE_DIR/credentials.json" "$stage/secrets/" 2>/dev/null || true
   chmod -R go-rwx "$stage" 2>/dev/null || true
 
   for app in $(list_apps); do
     cp "$APPS_DIR/$app/meta.env" "$stage/$app.meta.env" 2>/dev/null || true
-    [ "$(get_meta "$app" TIPO)" = "static" ] && continue
+    [ "$(get_meta "$app" TYPE)" = "static" ] && continue
     rootfs_ok "$app" || continue
     local pg pgdb pguser pgpass
     pg=$(get_meta "$app" PG_PORT 2>/dev/null || true)
@@ -1047,7 +1157,7 @@ backup_restic() {
 
   local alvos=("$stage" "$APPS_DIR")
   for app in $(list_apps); do
-    [ "$(get_meta "$app" TIPO)" = "static" ] && continue
+    [ "$(get_meta "$app" TYPE)" = "static" ] && continue
     [ -d "$(rootfs_of "$app")/srv" ] && alvos+=("$(rootfs_of "$app")/srv")
   done
 
@@ -1080,10 +1190,10 @@ backup_restic() {
   printf '%s snapshot restic ok\n' "$(date '+%Y-%m-%d %H:%M')" >> "$LOG_DIR/backup.log"
 }
 
-backup_rodar() {
+backup_run() {
   if restic_ok; then
     if backup_restic; then
-      echo "$(date +%Y-%m-%d)" > "$BACKUP_MARCA"
+      echo "$(date +%Y-%m-%d)" > "$BACKUP_MARK"
       return 0
     fi
     printf '%s restic FAILED, falling back to .tgz\n' "$(date '+%Y-%m-%d %H:%M')" >> "$LOG_DIR/backup.log"
@@ -1104,18 +1214,18 @@ backup_tgz() {
   cp "$EDGE_DIR/tunnel-id" "$dir/tunnel-id" 2>/dev/null || true
 
   # credentials: without them restore does not reconnect tunnel, tailnet or SSH
-  tar -czf "$dir/segredos.tgz" -C "$HOME" \
+  tar -czf "$dir/secrets.tgz" -C "$HOME" \
     .cloudflared/cert.pem \
     .ts/tailscaled.state \
     .ssh/id_ed25519 .ssh/id_ed25519.pub .ssh/authorized_keys \
     vps/edge/credentials.json 2>/dev/null || true
-  chmod 600 "$dir/segredos.tgz" 2>/dev/null || true
+  chmod 600 "$dir/secrets.tgz" 2>/dev/null || true
 
   for app in $(list_apps); do
     cp "$APPS_DIR/$app/meta.env" "$dir/$app.meta.env" 2>/dev/null || true
     tar -czf "$dir/$app-apps.tgz" -C "$APPS_DIR/$app" . 2>/dev/null || true
 
-    [ "$(get_meta "$app" TIPO)" = "static" ] && continue
+    [ "$(get_meta "$app" TYPE)" = "static" ] && continue
     rootfs_ok "$app" || continue
 
     pg=$(get_meta "$app" PG_PORT 2>/dev/null || true)
@@ -1141,15 +1251,15 @@ backup_tgz() {
   tar -czf "$BACKUP_DIR/$stamp.tgz" -C "$BACKUP_DIR" "$stamp" 2>/dev/null && rm -rf "$dir"
 
   size=$(du -sh "$BACKUP_DIR/$stamp.tgz" 2>/dev/null | cut -f1)
-  echo "$(date +%Y-%m-%d)" > "$BACKUP_MARCA"
+  echo "$(date +%Y-%m-%d)" > "$BACKUP_MARK"
   date +%s > "$BACKUP_OK_LOCAL"
   printf '%s backup %s (%s)\n' "$(date '+%Y-%m-%d %H:%M')" "$stamp.tgz" "${size:-?}" >> "$LOG_DIR/backup.log"
 
-  backup_enviar "$stamp.tgz"
-  backup_limpar
+  backup_upload "$stamp.tgz"
+  backup_cleanup
 }
 
-backup_enviar() {
+backup_upload() {
   local arq=$1
   [ -n "${RCLONE_REMOTE:-}" ] || return 0
   command -v rclone >/dev/null 2>&1 || {
@@ -1157,36 +1267,36 @@ backup_enviar() {
     return 0
   }
   if rclone copy "$BACKUP_DIR/$arq" "$RCLONE_REMOTE" --no-traverse >> "$LOG_DIR/backup.log" 2>&1; then
-    date +%s > "$BACKUP_OK_REMOTO"
+    date +%s > "$BACKUP_OK_REMOTE"
     printf '%s uploaded to %s\n' "$(date '+%Y-%m-%d %H:%M')" "$RCLONE_REMOTE" >> "$LOG_DIR/backup.log"
   else
-    date +%s > "$BACKUP_FALHA"
+    date +%s > "$BACKUP_FAILURE"
     printf '%s FAILED to upload to %s\n' "$(date '+%Y-%m-%d %H:%M')" "$RCLONE_REMOTE" >> "$LOG_DIR/backup.log"
   fi
 }
 
-backup_limpar() {
-  local dias="${BACKUP_DIAS:-14}"
+backup_cleanup() {
+  local days="${BACKUP_DAYS:-14}"
   # In restic mode, the repository must NEVER be touched by age-based
   # retention: restic already prunes by policy (forget --prune). An age-based
   # delete here would destroy the repository.
   if restic_ok; then
-    find "$BACKUP_DIR" -maxdepth 1 -name '*.tgz' -mtime "+$dias" -delete 2>/dev/null || true
+    find "$BACKUP_DIR" -maxdepth 1 -name '*.tgz' -mtime "+$days" -delete 2>/dev/null || true
     return 0
   fi
   # local: deletes .tgz older than N days
-  find "$BACKUP_DIR" -maxdepth 1 -name '*.tgz' -mtime "+$dias" -delete 2>/dev/null || true
+  find "$BACKUP_DIR" -maxdepth 1 -name '*.tgz' -mtime "+$days" -delete 2>/dev/null || true
   # old-format folders (YYYYMMDD-HHMMSS), never a restic repository
-  find "$BACKUP_DIR" -maxdepth 1 -type d -mtime "+$dias" -name '[0-9]*-[0-9]*' \
+  find "$BACKUP_DIR" -maxdepth 1 -type d -mtime "+$days" -name '[0-9]*-[0-9]*' \
     -exec rm -rf {} + 2>/dev/null || true
   # remote: same window
   if [ -n "${RCLONE_REMOTE:-}" ] && command -v rclone >/dev/null 2>&1; then
-    rclone delete "$RCLONE_REMOTE" --min-age "${dias}d" >> "$LOG_DIR/backup.log" 2>&1 || true
+    rclone delete "$RCLONE_REMOTE" --min-age "${days}d" >> "$LOG_DIR/backup.log" 2>&1 || true
   fi
 }
 
 # Hours since the file epoch stamp. Fails if it does not exist.
-backup_idade_horas() {
+backup_age_hours() {
   local f=$1 ts
   [ -s "$f" ] || return 1
   ts=$(cat "$f" 2>/dev/null) || return 1
@@ -1195,9 +1305,9 @@ backup_idade_horas() {
 }
 
 backup_status() {
-  local ultimo; ultimo=$(backup_ultimo_dia)
-  printf '%-14s %s\n' "last" "${ultimo:-never}"
-  printf '%-14s %s\n' "scheduled" "daily at ${BACKUP_HORA}h (by the watchdog)"
+  local last; last=$(backup_last_day)
+  printf '%-14s %s\n' "last" "${last:-never}"
+  printf '%-14s %s\n' "scheduled" "daily at ${BACKUP_HOUR}h (by the watchdog)"
   if restic_ok; then
     restic_env
     local n; n=$(restic snapshots --json 2>/dev/null | grep -o '"short_id"' | wc -l | tr -d ' ')
@@ -1207,7 +1317,7 @@ backup_status() {
     printf '%-14s %s\n' "retention" "${RESTIC_KEEP_DAILY} daily · ${RESTIC_KEEP_WEEKLY} weekly · ${RESTIC_KEEP_MONTHLY} monthly"
   else
     printf '%-14s %s\n' "mode" "tgz (full daily)"
-    printf '%-14s %s\n' "retention" "${BACKUP_DIAS} days"
+    printf '%-14s %s\n' "retention" "${BACKUP_DAYS} days"
   fi
   if restic_ok; then
     :
@@ -1216,22 +1326,22 @@ backup_status() {
   fi
   printf '%-14s %s\n' "size" "$(du -sh "$BACKUP_DIR" 2>/dev/null | cut -f1 || echo -)"
   local h
-  local rotulo="local ok"
-  restic_ok && rotulo="last snap"
-  if h=$(backup_idade_horas "$BACKUP_OK_LOCAL"); then
-    printf '%-14s %s\n' "$rotulo" "${h}h ago"
+  local label="local ok"
+  restic_ok && label="last snap"
+  if h=$(backup_age_hours "$BACKUP_OK_LOCAL"); then
+    printf '%-14s %s\n' "$label" "${h}h ago"
   else
-    printf '%-14s %s\n' "$rotulo" "never"
+    printf '%-14s %s\n' "$label" "never"
   fi
   if [ -n "${RCLONE_REMOTE:-}" ] && ! restic_ok; then
-    if h=$(backup_idade_horas "$BACKUP_OK_REMOTO"); then
+    if h=$(backup_age_hours "$BACKUP_OK_REMOTE"); then
       printf '%-14s %s\n' "drive ok" "${h}h ago"
     else
       printf '%-14s %s\n' "drive ok" "never"
     fi
-    if h=$(backup_idade_horas "$BACKUP_FALHA"); then
+    if h=$(backup_age_hours "$BACKUP_FAILURE"); then
       # failure only matters if it is more recent than the last success
-      local ok_h; ok_h=$(backup_idade_horas "$BACKUP_OK_REMOTO" || echo 999999)
+      local ok_h; ok_h=$(backup_age_hours "$BACKUP_OK_REMOTE" || echo 999999)
       [ "$h" -lt "${ok_h:-999999}" ] && printf '%-14s %s\n' "last failure" "${h}h ago (see logs/backup.log)"
     fi
   fi
@@ -1248,17 +1358,17 @@ backup_status() {
 # single leaked file and against a stolen device — not against a compromised
 # Drive account. That is why the recovery directory is separate and can be
 # moved to another provider later.
-backup_recovery_publicar() {
-  local destino="${BACKUP_RECOVERY_REMOTE:-}" senha
+backup_recovery_publish() {
+  local dest="${BACKUP_RECOVERY_REMOTE:-}" password
   [ -s "$RESTIC_PASS" ] || { warn "repository password does not exist (run: vpsctl backup init)"; return 1; }
-  senha=$(cat "$RESTIC_PASS")
+  password=$(cat "$RESTIC_PASS")
 
   echo "${C_BLD}REPOSITORY PASSWORD (also store it in your password manager):${C_RESET}"
   echo
-  echo "    $senha"
+  echo "    $password"
   echo
 
-  if [ -z "$destino" ]; then
+  if [ -z "$dest" ]; then
     note "BACKUP_RECOVERY_REMOTE not configured — only printed the password."
     note "to publish: echo 'BACKUP_RECOVERY_REMOTE=gdrive:backups/fold6-recuperacao' >> $ETC_DIR/global.env"
     return 0
@@ -1266,8 +1376,8 @@ backup_recovery_publicar() {
   command -v rclone >/dev/null 2>&1 || { warn "rclone not installed"; return 1; }
 
   local tmp; tmp=$(mktemp -d)
-  printf '%s\n' "$senha" > "$tmp/restic.pass"
-  cat > "$tmp/COMO-RESTAURAR.txt" <<EOF
+  printf '%s\n' "$password" > "$tmp/restic.pass"
+  cat > "$tmp/RESTORE.txt" <<EOF
 FOLD BACKUP RECOVERY
 ====================
 
@@ -1299,11 +1409,11 @@ RESTORE (on any computer with restic and rclone):
 
 Published at: $(date '+%Y-%m-%d %H:%M')
 EOF
-  if rclone copy "$tmp" "$destino" --no-traverse >/dev/null 2>&1; then
-    ok "recovery copy published at $destino"
-    printf '%s recovery published at %s\n' "$(date '+%Y-%m-%d %H:%M')" "$destino" >> "$LOG_DIR/backup.log"
+  if rclone copy "$tmp" "$dest" --no-traverse >/dev/null 2>&1; then
+    ok "recovery copy published at $dest"
+    printf '%s recovery published at %s\n' "$(date '+%Y-%m-%d %H:%M')" "$dest" >> "$LOG_DIR/backup.log"
   else
-    warn "failed to publish the recovery copy at $destino"
+    warn "failed to publish the recovery copy at $dest"
     rm -rf "$tmp"; return 1
   fi
   rm -rf "$tmp"

@@ -30,7 +30,7 @@ Internet
 
 ---
 
-> **Automating with an AI agent?** Read `docs/AGENTES.md` first. It pins down
+> **Automating with an AI agent?** Read `docs/AGENTS.md` first. It pins down
 > the rules that silently break the server (starting through the app, secrets,
 > quotes in `app.env`, tunnel) and provides diagnostics by symptom.
 
@@ -145,7 +145,7 @@ vpsctl edge        # caddy up, tunnel "not configured" (normal)
 ### Python
 
 ```bash
-vpsctl new myapp --tipo python --repo https://github.com/youruser/myapp.git
+vpsctl new myapp --type python --repo https://github.com/youruser/myapp.git
 ```
 
 This downloads the `debian:12` image and creates an isolated container named `vps-myapp`
@@ -154,7 +154,7 @@ This downloads the `debian:12` image and creates an isolated container named `vp
 - Python 3.12 + `uv`
 - Postgres and Redis **native in Termux** (shared), with a database and user
   exclusive to the project: `DATABASE_URL` and `REDIS_URL` arrive ready in
-  `/etc/vps/banco.env`. They stay outside the container because inside proot
+  `/etc/vps/db.env`. They stay outside the container because inside proot
   `initdb` aborts (`data directory has wrong ownership`) — and that way each app
   costs ~80 MB less RAM.
 - Supervisor managing the app (the databases run natively in Termux)
@@ -179,7 +179,7 @@ vpsctl logs myapp -f
 ### Node
 
 ```bash
-vpsctl new api --tipo node --repo https://github.com/youruser/api.git
+vpsctl new api --type node --repo https://github.com/youruser/api.git
 vpsctl env api       # confirm START_CMD (default: node dist/index.js)
 vpsctl deploy api
 ```
@@ -195,9 +195,9 @@ vpsctl deploy api
 Any **single-service** image runs straight from Docker Hub / GHCR:
 
 ```bash
-vpsctl new n8n  --imagem n8nio/n8n:latest --porta 5678
-vpsctl new gitea --imagem gitea/gitea:latest --porta 3000
-vpsctl new minio --imagem minio/minio:latest  --porta 9000
+vpsctl new n8n  --image n8nio/n8n:latest --port 5678
+vpsctl new gitea --image gitea/gitea:latest --port 3000
+vpsctl new minio --image minio/minio:latest  --port 9000
 ```
 
 Here the container runs the **image's own entrypoint**; you don't install
@@ -219,14 +219,14 @@ vpsctl restart n8n
 ### Static (no container, no process)
 
 ```bash
-vpsctl new site --tipo static
+vpsctl new site --type static
 rsync -av ./dist/ u0_aXXX@IP:~/vps/apps/site/site/
 ```
 
 ### No database
 
 ```bash
-vpsctl new bot --tipo python --sem-db --sem-redis
+vpsctl new bot --type python --no-db --no-redis
 ```
 
 ---
@@ -251,9 +251,9 @@ ssh -p 8022 -L 5433:127.0.0.1:5432 u0_aXXX@100.x.y.z
 ### Public **with no account at all** (Cloudflare quick tunnel)
 
 ```bash
-vpsctl rapido myapp      # opens a tunnel and prints the URL
-vpsctl rapido            # shows the current URL
-vpsctl rapido off        # shuts it down
+vpsctl quick myapp      # opens a tunnel and prints the URL
+vpsctl quick            # shows the current URL
+vpsctl quick off        # shuts it down
 ```
 
 Zero account, zero domain, valid HTTPS. **The URL is random and changes on every
@@ -274,10 +274,10 @@ Needs a free Tailscale account, nothing more.
 vpsctl edge tailscale          # starts tailscaled and prints the login link
 # open the link in a browser and sign in (creates the account on the spot, no card)
 
-vpsctl publico myapp /myapp    # publishes https://<host>.ts.net/myapp
-vpsctl publico api /api
-vpsctl publico                 # lists the URLs
-vpsctl privado myapp           # takes it offline
+vpsctl public myapp /myapp    # publishes https://<host>.ts.net/myapp
+vpsctl public api /api
+vpsctl public                 # lists the URLs
+vpsctl private myapp           # takes it offline
 ```
 
 The first time, Tailscale asks to **enable Funnel on the tailnet** — the command
@@ -290,8 +290,8 @@ so each app lives under a path.
 **The prefix is stripped.** `https://host/myapp/anything` reaches the app as
 `/anything`. That's Funnel behavior and it's what you want (the framework
 still thinks it's at the root). The consequence is that each project needs
-its own port — which is already true for `--tipo node|python|--imagem`, and for
-`--tipo static` the kit starts a dedicated Caddy with `try_files` (SPA fallback).
+its own port — which is already true for `--type node|python|--image`, and for
+`--type static` the kit starts a dedicated Caddy with `try_files` (SPA fallback).
 
 Under the hood, what the kit solved to make this work on Android (and which nobody
 documents):
@@ -361,12 +361,12 @@ fills the whole screen without scrolling, from the cover screen (with a strip
 reserved for the camera cutout) to the unfolded Fold (portrait and landscape).
 
 ```bash
-vpsctl tela            # starts the collector and opens the dashboard in the Fold browser
-vpsctl tela status     # is the collector up? URL and time of the last reading
-vpsctl tela parar      # turns it off (the runner no longer starts it on its own)
+vpsctl panel            # starts the collector and opens the dashboard in the Fold browser
+vpsctl panel status     # is the collector up? URL and time of the last reading
+vpsctl panel stop      # turns it off (the runner no longer starts it on its own)
 ```
 
-- Local address: `http://127.0.0.1:8080/__vps/tela/` (also via the tailnet IP,
+- Local address: `http://127.0.0.1:8080/__vps/panel/` (also via the tailnet IP,
   on the same port; LAN is blocked by the `remote_ip` guard). By default it is
   not published to the internet; to check it from outside home, see
   [Public status page](#public-status-page-outside-home) below.
@@ -377,14 +377,14 @@ vpsctl tela parar      # turns it off (the runner no longer starts it on its own
   footer.
 - To open it already **with no Chrome bars**, use the Chrome menu →
   *Add to Home screen*: the dashboard has a PWA manifest (`display: fullscreen`)
-  and icons generated by the collector in `~/vps/tela/`; the shortcut opens straight into
+  and icons generated by the collector in `~/vps/panel/`; the shortcut opens straight into
   fullscreen.
-- The collector (`bin/vps-tela.py`) writes `~/vps/tela/stats.json` every 2 s;
-  Caddy serves the page and the JSON at `/__vps/tela/` and `/__vps/stats.json`. The
+- The collector (`bin/vps-panel.py`) writes `~/vps/panel/stats.json` every 2 s;
+  Caddy serves the page and the JSON at `/__vps/panel/` and `/__vps/stats.json`. The
   layout adapts: 4 columns on the unfolded Fold (portrait or landscape) and 2 columns
   on the cover screen.
-- After `vpsctl tela`, the watchdog keeps the collector alive and it comes back along
-  with the server after a reboot. To turn it off for good: `vpsctl tela parar`.
+- After `vpsctl panel`, the watchdog keeps the collector alive and it comes back along
+  with the server after a reboot. To turn it off for good: `vpsctl panel stop`.
 - The battery comes from `termux-battery-status` (Termux:API app); without it, the rest
   of the dashboard keeps working.
 - **Usage per project:** requests come from the Caddy access log (JSON,
@@ -392,7 +392,7 @@ vpsctl tela parar      # turns it off (the runner no longer starts it on its own
   each container's proot tree; latency comes from `GET /api/health` (falls
   back to TCP if the project doesn't have the route). So publish with
   `vpsctl expose` and expose `/api/health`: the contract for project creators
-  is in `docs/AGENTES.md` ("Making the project show up correctly in the OLED dashboard").
+  is in `docs/AGENTS.md` ("Making the project show up correctly in the OLED dashboard").
 
 #### Public status page (outside home)
 
@@ -400,30 +400,59 @@ To check the server from anywhere, publish the same dashboard on a tunnel
 hostname protected by a single **access code**:
 
 ```bash
-vpsctl tela publicar vps-fold.example.com   # code + DNS CNAME + tunnel route
-vpsctl tela acesso                             # shows the URL and the code again
-vpsctl tela publicar vps-fold.example.com --novo-codigo   # rotates the code
-vpsctl tela publicar off                       # disables the public hostname
+vpsctl panel publish vps-fold.example.com   # code + DNS CNAME + tunnel route
+vpsctl panel access                             # shows the URL and the code again
+vpsctl panel publish vps-fold.example.com --new-code   # rotates the code
+vpsctl panel publish off                       # disables the public hostname
 ```
 
 - The public address is `https://<domain>/` and shows a login page that asks
   only for the **access code** (24 characters, generated on the phone and
-  saved in `~/vps/etc/tela.code`, chmod 600).
+  saved in `~/vps/etc/panel.code`, chmod 600).
 - After the correct code, the browser gets an HttpOnly cookie whose value is
   an HMAC derived from the code — not the code itself — valid for a sliding
   180 days: every time the dashboard opens, the expiry moves 180 days forward,
   so you only type the code again on a new browser/device, after clearing
-  cookies, or after rotating the code (or using `--novo-codigo`). Wrong
+  cookies, or after rotating the code (or using `--new-code`). Wrong
   attempts are limited to 8 per 10 minutes per IP. Log out at
   `https://<domain>/__vps/logout`. The form uses `autocomplete="current-password"`
   (with a hidden username `fold`), so browser/password-manager autofill saves
   and fills the code if a browser clears cookies. Login attempts and dashboard
-  opens are logged (event + IP, never the code) in `~/vps/logs/tela-auth.log`.
-- The auth server is part of the collector (`bin/vps-tela.py`) and listens
-  only on `127.0.0.1:8081` (`TELA_PORT`); only the Cloudflare Tunnel exposes it
-  (`TELA_DOMAIN` in `global.env`). LAN devices still get 403.
-- The code lives only in `~/vps/etc/tela.code` (0600), never in `global.env`
+  opens are logged (event + IP, never the code) in `~/vps/logs/panel-auth.log`.
+- The auth server is part of the collector (`bin/vps-panel.py`) and listens
+  only on `127.0.0.1:8081` (`PANEL_PORT`); only the Cloudflare Tunnel exposes it
+  (`PANEL_DOMAIN` in `global.env`). LAN devices still get 403.
+- The code lives only in `~/vps/etc/panel.code` (0600), never in `global.env`
   or the repository.
+
+#### Backward compatibility (Portuguese CLI and legacy layout)
+
+The kit used to be written in Portuguese; the English names are now canonical,
+but the old commands, flags and on-disk names keep working:
+
+- **Commands and flags:** `vpsctl publico`, `privado`, `rapido`, `tela`
+  (`tela abrir|parar|publicar|acesso`), `backup agora|ver|senha`, and the flags
+  `--tipo`, `--imagem`, `--porta`, `--sem-db`, `--sem-redis`, `--novo-codigo`,
+  `--codigo`, `--nao-abrir` are accepted as aliases of the English ones.
+- **Old URLs:** `/__vps/tela/` is kept as an alias of `/__vps/panel/` (and the
+  permissive `GET /` redirect points to the canonical path), so existing
+  home-screen shortcuts and bookmarks keep working.
+- **Automatic migration:** `vpsctl doctor` (and the boot/panel startup) migrates
+  in place, idempotently: `meta.env` keys (`NOME`→`NAME`, `TIPO`→`TYPE`,
+  `CRIADO`→`CREATED`, `IMAGEM`→`IMAGE`, `TIPO=imagem`→`TYPE=image`),
+  `global.env` keys (`BACKUP_HORA`→`BACKUP_HOUR`, `BACKUP_DIAS`→`BACKUP_DAYS`,
+  `TELA_DOMAIN`→`PANEL_DOMAIN`, `TELA_PORT`→`PANEL_PORT`), state files
+  (`tela.pid`→`panel.pid`, `tela.ativo`→`panel.enabled`, `backup.ultimo`→
+  `backup.last`, `backup.ok.remoto`→`backup.ok.remote`), the panel directory
+  (`~/vps/tela`→`~/vps/panel`), the access code (`tela.code`→`panel.code`) and
+  the auth log. The old readers of those keys still work for restored backups.
+- **Inside containers:** `/etc/vps/db.env` is canonical; a legacy symlink
+  `/etc/vps/banco.env -> db.env` is kept, and new scaffolds source both.
+- **Backups:** new backups use `secrets/`, `secrets.tgz` and `RESTORE.txt`;
+  older backups produced before the rename still contain `segredos/`,
+  `segredos.tgz` and `COMO-RESTAURAR.txt` — restore them manually using the
+  same contents.
+- `bin/vps-tela.py` remains as a thin wrapper that execs `bin/vps-panel.py`.
 
 ### Secrets
 
@@ -444,7 +473,7 @@ And the project's `start.sh` must load it:
 ```bash
 [ -f /srv/app.env ] && . /srv/app.env
 [ -f /srv/secrets.env ] && . /srv/secrets.env
-[ -f /etc/vps/banco.env ] && . /etc/vps/banco.env
+[ -f /etc/vps/db.env ] && . /etc/vps/db.env
 ```
 
 `vpsctl backup` includes the container's `/srv`, so `secrets.env` goes into the
@@ -459,7 +488,7 @@ dies with the app on Android).
 vpsctl backup init       # once: creates password and repository
 vpsctl backup            # snapshot now
 vpsctl backup status     # mode, repository, snapshots, retention
-vpsctl backup senha      # shows the password and publishes the recovery copy
+vpsctl backup recovery      # shows the password and publishes the recovery copy
 vpsctl backup drive      # step-by-step to authorize Google Drive
 ```
 
@@ -478,7 +507,7 @@ RESTIC_KEEP_WEEKLY=4
 RESTIC_KEEP_MONTHLY=6
 
 # .tgz
-BACKUP_DIAS=14
+BACKUP_DAYS=14
 RCLONE_REMOTE=gdrive:backups/fold6
 ```
 
@@ -493,19 +522,19 @@ What goes into each snapshot:
 | `*.sql.gz` | `pg_dump` of each project with Postgres |
 | `/srv` of each container | code, `dist`, `app.env`, `secrets.env` (without `node_modules`/`.venv`/`.git`) |
 | `global.env`, `Caddyfile`, `cloudflared.yml`, `tunnel-id` | edge configuration |
-| `segredos/` | tunnel `cert.pem`, tailscaled state, SSH keys, `credentials.json` |
+| `secrets/` | tunnel `cert.pem`, tailscaled state, SSH keys, `credentials.json` |
 
 **The repository password** lives in `~/vps/etc/restic.pass`. Without it the snapshots
 are **unrecoverable** — and if it only exists on the phone, the phone dying takes
 the backup with it. So:
 
 ```bash
-vpsctl backup senha
+vpsctl backup recovery
 ```
 
 It shows the password in the terminal **and publishes a recovery copy** to
-`BACKUP_RECOVERY_REMOTE` (default `gdrive:backups/fold6-recuperacao`), with
-`restic.pass` and a `COMO-RESTAURAR.txt`. `backup init` already does this
+`BACKUP_RECOVERY_REMOTE` (default `gdrive:backups/fold6-recovery`), with
+`restic.pass` and a `RESTORE.txt`. `backup init` already does this
 automatically when the variable is set.
 
 > **What this copy protects against and what it doesn't.** With the password sitting next to the
@@ -516,7 +545,7 @@ automatically when the variable is set.
 > moved to another provider later. Also keep the password in your password
 > manager: two copies, two independent failures.
 >
-> The snapshot's `segredos/` contains tunnel, tailnet and SSH credentials:
+> The snapshot's `secrets/` contains tunnel, tailnet and SSH credentials:
 > keep the destination private.
 
 **Google Drive, once:**
@@ -619,14 +648,14 @@ $PREFIX/var/lib/proot-distro/containers/<vps-name>/
 ~/vps/apps/<name>/site/       static files (served directly by Caddy)
 ```
 
-Additional documentation: [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) · [`docs/EXEMPLOS.md`](docs/EXEMPLOS.md) · [`docs/LICOES.md`](docs/LICOES.md) · [`docs/HARDWARE.md`](docs/HARDWARE.md)
+Additional documentation: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/EXAMPLES.md`](docs/EXAMPLES.md) · [`docs/LESSONS.md`](docs/LESSONS.md) · [`docs/HARDWARE.md`](docs/HARDWARE.md)
 
 ---
 
 ## Contributing
 
 Contributions are welcome: documentation fixes, new recipes in
-`docs/EXEMPLOS.md`, script bug fixes and improvements to the kit or the OLED dashboard.
+`docs/EXAMPLES.md`, script bug fixes and improvements to the kit or the OLED dashboard.
 Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR (commit style,
 how to test on the phone and what to never commit). By participating, you
 agree to the [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
