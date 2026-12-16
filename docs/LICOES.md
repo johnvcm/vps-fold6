@@ -7,9 +7,9 @@ any next project on this kit.
 Format of each item: **what shows up → why → what to do**. At the end there is
 a checklist to copy and a symptom → cause table.
 
-> The cases mentioned (a finance app, `app.example.com`,
-> `auth.example.com`) are just concrete examples; the principles belong to the kit,
-> not to the app.
+> The cases mentioned (`app.example.com`, `auth.example.com`, the API paths and
+> tool names) are generic examples; the principles belong to the kit, not to any
+> particular app.
 
 ---
 
@@ -236,7 +236,7 @@ location.reload();
 - Own login (password/passkey) works inside the WebView; only Google
   requires the system browser (section 2.3).
 - Build with the same variable the rest of the app uses in own mode
-  (`VITE_DATA_MODE=http pnpm build`) and bump `versionCode`/`versionName` on
+  (e.g. `VITE_API_MODE=http pnpm build`) and bump `versionCode`/`versionName` on
   every APK; the debug path is
   `apps/mobile/android/app/build/outputs/apk/debug/`.
 
@@ -250,9 +250,9 @@ location.reload();
 - **Start the VPS through the Termux app**, never through `adb shell run-as`: a process born
   in `runas_app` hangs `initdb` forever (no error, no CPU).
 - Migration from another provider: **archive everything first** (e.g. full dump of
-  Firestore into a `legacy_docs` table), import only what's missing and **don't
+  Firestore into a `legacy_items` table), import only what's missing and **don't
   destroy the source** until the migration has completed a cycle. The dump was useful
-  later for backfill (profile photos, old documents).
+  later for backfill (profile photos, old records).
 - Schema evolution: idempotent migration run on deploy; never alter a
   table by hand directly on the phone without recording it in SQL in the repository.
 - Money in **integer cents** in the database/domain and formatting only on the screen;
@@ -266,11 +266,11 @@ The design that worked and why each piece is where it is.
 
 ### 6.1 Model on the server, tools on the client
 
-- The app never sees the AI key: it talks to `/api/eden`, which authenticates (cookie),
-  validates the request, controls monthly spend and calls the provider.
+- The app never sees the AI key: it talks to `/api/ai/chat`, which authenticates
+  (cookie), validates the request, controls monthly spend and calls the provider.
 - **Tools run on the client**, against local state (the app's store).
   Advantages: data doesn't leave the phone, works with the user's login, and the
-  server doesn't keep a copy of the financial state. Cost: the loop is a round
+  server doesn't keep a copy of the user's private state. Cost: the loop is a round
   trip per tool round and the server doesn't cache state.
 - **Never trust the client for expensive parameters**: model, token ceiling,
   effort and `cache_control` are pinned/rebuilt on the server. The server
@@ -283,14 +283,14 @@ The design that worked and why each piece is where it is.
 ### 6.2 AI budget: reserve → settle
 
 1. Before calling: `reserve(month, estimatedMaxCost, monthlyLimit)`; if it doesn't
-   fit, 429 `limite_mensal`.
+   fit, 429 `monthly_limit`.
 2. After: `settle(month, reserved, actualCost)` with the returned `usage`.
 3. An error with the provider's status isn't charged; a drop midway charges the
    whole reservation.
 4. Per-minute limit (token bucket) in addition to the monthly limit.
 
 This prevents two simultaneous requests from blowing the ceiling and gives visibility
-(`/api/eden/uso`).
+(`/api/ai/usage`).
 
 ### 6.3 Prompt cache: 3 breakpoints, in this order
 
@@ -324,7 +324,7 @@ cache_control: { type: "ephemeral" },
   characters and 24 messages** (the server refuses >80; the API has a window).
 - Old history: each tool call becomes a short summary (lists
   with up to 5 items, texts up to 160 chars, **drop duplicate fields**
-  like `*Centavos` when the formatted value already exists).
+  like `*Cents` when the formatted value already exists).
 - What falls out of the budget becomes a one-line summary per turn:
   `- question → start of the response (tools used)`. Keeping only the
   question makes the model forget what it already answered.
@@ -335,14 +335,14 @@ cache_control: { type: "ephemeral" },
 
 ### 6.5 Tool loop: parallel for reads
 
-- Classify tools as **read** (`consultar_*`, `resumo_*`) and
-  **write** (`adicionar_*`, `editar_*`, `excluir_*`).
+- Classify tools as **read** (`get_*`, `list_*`) and
+  **write** (`add_*`, `edit_*`, `delete_*`).
 - Independent reads in the same round run with `Promise.all`; writes
   run in order, one at a time. Preserve the **original index** of the
   `tool_result` (the API matches by `tool_use_id`; the response order matters).
 - Measure `durationMs` per tool and show it in the UI — the user sees that "1 step"
   took 0.4 s; and you find out which tool is slow.
-- A tool that fails **by returning** `{ erro }`/`{ sucesso: false }` is also a
+- A tool that fails **by returning** `{ error }`/`{ success: false }` is also a
   failure in the UI. Don't rely only on exceptions (`status === "error"`).
 - Maximum rounds (e.g. 8) so the loop doesn't become an infinite loop; if cut
   by the token ceiling with a `tool_use` in the middle, **don't execute** the tool
@@ -367,19 +367,19 @@ cache_control: { type: "ephemeral" },
 
 ### 6.7 Destructive action: ask for real confirmation
 
-- Have a `solicitar_exclusao_*` tool that **doesn't delete**: it creates an
+- Have a `request_delete_*` tool that **doesn't delete**: it creates an
   approval request with the item already resolved; the screen shows a card with the
   data and only the person's click executes the deletion.
 - The model instruction needs to say **when** to use the confirmation tool
   and when it can delete directly — otherwise it never uses it. E.g.:
   > If the person asked to delete something you found by search, or there is
-  > more than one similar item, use `solicitar_exclusao_lancamento`; if they pointed to the
-  > item clearly, use `excluir_lancamento`.
+  > more than one similar item, use `request_delete_item`; if they pointed to the
+  > item clearly, use `delete_item`.
 - Never instruct "never say the deletion failed"; instruct "if it fails,
   explain the reason and the next step".
-- In the UI, the confirmation card shows description, signed amount, date,
-  category and payer; buttons with hierarchy (discreet Cancel × highlighted Delete)
-  and an outcome once resolved.
+- In the UI, the confirmation card shows the affected item and its key fields;
+  buttons with hierarchy (discreet Cancel × highlighted Delete) and an outcome
+  once resolved.
 
 ---
 
@@ -421,8 +421,8 @@ cache_control: { type: "ephemeral" },
   (see section 3).
 - **SSE:** integration test with a fake `ReadableStream` (deltas, `done`,
   truncated stream, mid-stream error) and check the draft reset.
-- **Tools:** test each one with `createMemoryStore` and a minimal
-  `LedgerData` scenario; check the resulting state, not the text format.
+- **Tools:** test each one with an in-memory store and a minimal data scenario;
+  check the resulting state, not the text format.
 - **Minimized window:** screenshot from an automated browser fails; use
   `open -a` to restore or measure the DOM/inject an iframe. Don't take the absence of a
   screenshot as verification.
@@ -471,8 +471,8 @@ cache_control: { type: "ephemeral" },
 | `initdb` fails "wrong ownership" | Postgres inside proot | Postgres/Redis native in Termux (kit already does it) |
 | backup "failed" but snapshot exists | restic exits with code 3 (xattr) | treat 3 as success; no `--no-xattrs` |
 | Drive token expires in 7 days | OAuth app in testing / rclone client_id | own client + **Publish app** |
-| `pedido` 400 in the agent | history > 80 messages or invalid format | context budget on the client; validate on the server |
+| `request` 400 in the agent | history > 80 messages or invalid format | context budget on the client; validate on the server |
 | agent slow on a question with 2 queries | tools in series | independent reads with `Promise.all` |
 | agent "forgets" what it answered before | old summary only keeps questions | summary with question → response → tools |
-| agent insists on not asking for confirmation | instruction doesn't mention the approval tool | explicit rule for when to use `solicitar_exclusao_*` |
+| agent insists on not asking for confirmation | instruction doesn't mention the approval tool | explicit rule for when to use `request_delete_*` |
 | `vpsctl doctor` flags an old backup | routine stopped / snapshot > 48 h | `vpsctl backup status`, `vpsctl logs …` |

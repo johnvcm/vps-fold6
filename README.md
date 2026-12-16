@@ -18,7 +18,7 @@ Internet
         │
         ├─ postgres :5432 + redis :6379   native in Termux (1 database per project)
         │
-        ├─ vps-sma/      Debian 12 + Python 3.12 + Supervisor
+        ├─ vps-myapp/    Debian 12 + Python 3.12 + Supervisor
         ├─ vps-api/      Debian 12 + Node 22 + Supervisor
         ├─ vps-n8n/      Docker image n8nio/n8n (the image's own entrypoint)
         └─ vps-site/     static, served by Caddy
@@ -142,14 +142,14 @@ vpsctl edge        # caddy up, tunnel "not configured" (normal)
 
 ## Part 4 — first project
 
-### Python (e.g. SMA-LAI)
+### Python
 
 ```bash
-vpsctl new sma --tipo python --repo https://github.com/youruser/sma.git
+vpsctl new myapp --tipo python --repo https://github.com/youruser/myapp.git
 ```
 
-This downloads the `debian:12` image and creates an isolated container named `vps-sma`
-(in `$PREFIX/var/lib/proot-distro/containers/vps-sma/`), with:
+This downloads the `debian:12` image and creates an isolated container named `vps-myapp`
+(in `$PREFIX/var/lib/proot-distro/containers/vps-myapp/`), with:
 
 - Python 3.12 + `uv`
 - Postgres and Redis **native in Termux** (shared), with a database and user
@@ -171,9 +171,9 @@ first line. Then just replace the file and run `vpsctl deploy`.
 Adjust what the app needs:
 
 ```bash
-vpsctl env sma      # edits /srv/app.env: BUILD_CMD, START_CMD, variables
-vpsctl deploy sma   # runs build and restarts
-vpsctl logs sma -f
+vpsctl env myapp    # edits /srv/app.env: BUILD_CMD, START_CMD, variables
+vpsctl deploy myapp # runs build and restarts
+vpsctl logs myapp -f
 ```
 
 ### Node
@@ -251,7 +251,7 @@ ssh -p 8022 -L 5433:127.0.0.1:5432 u0_aXXX@100.x.y.z
 ### Public **with no account at all** (Cloudflare quick tunnel)
 
 ```bash
-vpsctl rapido sma        # opens a tunnel and prints the URL
+vpsctl rapido myapp      # opens a tunnel and prints the URL
 vpsctl rapido            # shows the current URL
 vpsctl rapido off        # shuts it down
 ```
@@ -274,20 +274,20 @@ Needs a free Tailscale account, nothing more.
 vpsctl edge tailscale          # starts tailscaled and prints the login link
 # open the link in a browser and sign in (creates the account on the spot, no card)
 
-vpsctl publico sma /sma        # publishes https://<host>.ts.net/sma
+vpsctl publico myapp /myapp    # publishes https://<host>.ts.net/myapp
 vpsctl publico api /api
 vpsctl publico                 # lists the URLs
-vpsctl privado sma             # takes it offline
+vpsctl privado myapp           # takes it offline
 ```
 
 The first time, Tailscale asks to **enable Funnel on the tailnet** — the command
 itself prints the link (`login.tailscale.com/f/funnel?node=...`). One click.
 
-What you gain: a **fixed** URL (`https://fold6.your-id.ts.net/sma`), valid HTTPS,
+What you gain: a **fixed** URL (`https://fold6.your-id.ts.net/myapp`), valid HTTPS,
 accessible from anywhere. What you **don't** gain: a subdomain per project —
 so each app lives under a path.
 
-**The prefix is stripped.** `https://host/sma/anything` reaches the app as
+**The prefix is stripped.** `https://host/myapp/anything` reaches the app as
 `/anything`. That's Funnel behavior and it's what you want (the framework
 still thinks it's at the root). The consequence is that each project needs
 its own port — which is already true for `--tipo node|python|--imagem`, and for
@@ -306,7 +306,7 @@ documents):
 
 ### Public with your own domain (Cloudflare Tunnel) — 2 modes
 
-If one day you want `sma.example.com` (a subdomain per app, no Funnel bandwidth
+If one day you want `myapp.example.com` (a subdomain per app, no Funnel bandwidth
 limit), the kit is ready — all you need is a domain on Cloudflare.
 
 > Validated on the phone: local mode (`vpsctl edge setup --local`) works end
@@ -328,7 +328,7 @@ limit), the kit is ready — all you need is a domain on Cloudflare.
 
 ```bash
 vpsctl edge setup --local      # opens Cloudflare login
-vpsctl expose sma sma.example.com
+vpsctl expose myapp myapp.example.com
 vpsctl expose api api.example.com
 ```
 
@@ -400,9 +400,9 @@ To check the server from anywhere, publish the same dashboard on a tunnel
 hostname protected by a single **access code**:
 
 ```bash
-vpsctl tela publicar vps-fold.seudominio.com   # code + DNS CNAME + tunnel route
+vpsctl tela publicar vps-fold.example.com   # code + DNS CNAME + tunnel route
 vpsctl tela acesso                             # shows the URL and the code again
-vpsctl tela publicar vps-fold.seudominio.com --novo-codigo   # rotates the code
+vpsctl tela publicar vps-fold.example.com --novo-codigo   # rotates the code
 vpsctl tela publicar off                       # disables the public hostname
 ```
 

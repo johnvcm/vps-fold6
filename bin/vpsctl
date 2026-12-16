@@ -510,7 +510,7 @@ cmd_cp() {
   local nome="${1:-}" origem="${2:-}" destino="${3:-}" rf
   [ -n "$nome" ] && [ -n "$origem" ] && [ -n "$destino" ] \
     || die "usage: vpsctl cp <name> <file_on_termux> <destination_inside_container>
-  e.g.: vpsctl cp sma ~/storage/downloads/base.csv.xz /srv/data/"
+  e.g.: vpsctl cp myapp ~/storage/downloads/data.csv.xz /srv/data/"
   [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
   [ -e "$origem" ] || { origem="$HOME/storage/downloads/$origem"; [ -e "$origem" ] || die "not found: $origem"; }
 
@@ -663,7 +663,7 @@ cmd_rapido() {
 
 cmd_expose() {
   local nome="${1:-}" dominio="${2:-}"
-  [ -n "$nome" ] && [ -n "$dominio" ] || die "usage: vpsctl expose <name> <domain>  (e.g.: vpsctl expose sma sma.example.com)"
+  [ -n "$nome" ] && [ -n "$dominio" ] || die "usage: vpsctl expose <name> <domain>  (e.g.: vpsctl expose myapp myapp.example.com)"
   [ -d "$APPS_DIR/$nome" ] || die "'$nome' does not exist"
   set_meta "$nome" DOMAIN "$dominio"
   gen_caddyfile >/dev/null; reload_caddy
@@ -1227,11 +1227,11 @@ ${C_BLD}Operations${C_RESET}
   init                    prepare layout
 
 ${C_BLD}Examples${C_RESET}
-  vpsctl new sma --tipo python --repo https://github.com/you/sma.git
+  vpsctl new myapp --tipo python --repo https://github.com/you/myapp.git
   vpsctl new n8n --imagem n8nio/n8n:latest --porta 5678
-  vpsctl publico sma /sma            # no domain, fixed public URL
-  vpsctl expose sma sma.example.com   # with your own domain
-  vpsctl logs sma -f
+  vpsctl publico myapp /myapp        # no domain, fixed public URL
+  vpsctl expose myapp myapp.example.com  # with your own domain
+  vpsctl logs myapp -f
 EOF
 }
 

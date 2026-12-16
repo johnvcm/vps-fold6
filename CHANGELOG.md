@@ -4,6 +4,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) ·
 semantic versioning. Each tag `vX.Y.Z` corresponds to a state that ran on
 the phone.
 
+## [1.9.3] — 2026-12-16
+
+### Changed
+
+- Genericized every example that used a real personal project name, dataset,
+  package or endpoint (`SMA-LAI`/`sma`, `pedidos_ies_anonimizados`, `eden`,
+  Portuguese internal tool names) across README, `docs/EXEMPLOS.md`,
+  `docs/ARQUITETURA.md`, `docs/LICOES.md`, `bin/vpsctl` help and `install.sh`
+  messages; they now use neutral names (`myapp`, `search`, `corpus.csv`).
+- README public dashboard examples now use `example.com` instead of a
+  Portuguese placeholder domain.
+
 ## [1.9.2] — 2026-12-16
 
 ### Changed
