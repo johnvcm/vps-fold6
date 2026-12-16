@@ -1,10 +1,10 @@
 #!/bin/bash
 # ============================================================================
-# provision-project.sh — roda DENTRO do container do projeto, como root
-# Chamado por: vpsctl new
+# provision-project.sh — runs INSIDE the project container, as root
+# Called by: vpsctl new
 #
-# Instala: supervisor, runtime (node|python), Postgres e/ou Redis opcionais.
-# Não instala systemd, Docker ou qualquer coisa que exija kernel real.
+# Installs: supervisor, runtime (node|python), optional Postgres and/or Redis.
+# Does not install systemd, Docker or anything requiring a real kernel.
 # ============================================================================
 set -euo pipefail
 
@@ -23,7 +23,7 @@ done
 export DEBIAN_FRONTEND=noninteractive
 export UV_INSTALL_DIR=/usr/local/bin
 
-# Impede que postinst de pacotes tente subir serviços via systemd (não existe).
+# Prevents package postinst scripts from trying to start services via systemd (which does not exist).
 mkdir -p /usr/sbin
 printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
 chmod +x /usr/sbin/policy-rc.d
@@ -31,12 +31,12 @@ chmod +x /usr/sbin/policy-rc.d
 echo "› apt update"
 apt-get update -qq
 
-echo "› pacotes base"
+echo "› base packages"
 apt-get install -y -qq --no-install-recommends \
   supervisor ca-certificates curl git unzip xz-utils procps nano less \
   tzdata locales iproute2 net-tools
 
-# locale + fuso
+# locale + timezone
 sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen 2>/dev/null || true
 locale-gen >/dev/null 2>&1 || true
 echo 'LANG=en_US.UTF-8' > /etc/default/locale
@@ -59,20 +59,20 @@ case "$TIPO" in
     if [ ! -x /usr/local/bin/uv ]; then
       [ -x "$HOME/.local/bin/uv" ] && cp "$HOME/.local/bin/uv" /usr/local/bin/uv
     fi
-    [ -x /usr/local/bin/uv ] || echo "! uv não instalou — o app pode usar python3 direto"
+    [ -x /usr/local/bin/uv ] || echo "! uv did not install — the app can use python3 directly"
     ;;
   static)
-    echo "› modo estático: nenhum runtime instalado"
+    echo "› static mode: no runtime installed"
     ;;
 esac
 
-# ---------------------------------------------------------------- bancos
-# Postgres e Redis NÃO rodam aqui dentro. Dentro do proot o initdb aborta com
-# "data directory has wrong ownership": o proot emula root (uid 0) e o initdb
-# roda como postgres (uid 101), então nunca batem. Eles rodam nativos no
-# Termux, compartilhados, com um banco/usuário por projeto — o endereço chega
-# pronto em /etc/vps/banco.env (escrito pelo vpsctl).
-echo "› bancos: nativos no Termux (DATABASE_URL/REDIS_URL em /etc/vps/banco.env)"
+# ---------------------------------------------------------------- databases
+# Postgres and Redis do NOT run here. Inside proot initdb aborts with
+# "data directory has wrong ownership": proot emulates root (uid 0) and initdb
+# runs as postgres (uid 101), so they never match. They run natively in
+# Termux, shared, with one database/user per project — the address arrives
+# ready in /etc/vps/banco.env (written by vpsctl).
+echo "› databases: native in Termux (DATABASE_URL/REDIS_URL in /etc/vps/banco.env)"
 
 # ---------------------------------------------------------------- supervisord
 cat > /etc/supervisor/supervisord.conf <<'EOF'
@@ -106,4 +106,4 @@ REDIS=$REDIS
 DATA=$(date -Iseconds)
 EOF
 
-echo "✔ provisionamento de $NOME concluído"
+echo "✔ provisioning of $NOME complete"

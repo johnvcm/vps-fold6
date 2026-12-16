@@ -1,114 +1,116 @@
-# Hardware, energia e backends alternativos
+# Hardware, power, and alternative backends
 
-Este documento existe para uma pergunta só: **vale trocar o `proot-distro` por
-outra coisa?** A resposta curta é *não para produção*, e aqui está o porquê —
-com os números dos próprios projetos, não com promessas de fórum.
+This document exists for one question only: **is it worth replacing
+`proot-distro` with something else?** The short answer is *not for production*,
+and here is why — with the projects' own numbers, not forum promises.
 
-## 1. Rodar 24/7 sem estufar a bateria
+## 1. Running 24/7 without bloating the battery
 
-O risco real de um celular como servidor não é CPU: é **energia e temperatura**.
-Uma bateria a 100% e 40 °C, parada por meses, degrada rápido (e pode inchar).
+The real risk of using a phone as a server isn't CPU: it's **power and heat**.
+A battery at 100% and 40 °C, sitting idle for months, degrades fast (and can
+swell).
 
-Ordem de eficácia, do mais simples ao mais completo:
+Order of effectiveness, from simplest to most complete:
 
-| Nível | O que fazer | Risco |
+| Level | What to do | Risk |
 |---|---|---|
-| 1. Base | Configurações → Bateria → **Proteção da bateria → Máximo** (trava em 80%) | zero |
-| 2. Térmica | apoiar o aparelho em dissipador passivo de alumínio / base ventilada; não deixar no sol | zero |
-| 3. Bypass | **`pass_through`**: a placa é alimentada pelo carregador e a bateria **para de carregar** (~40–50%) | baixo, exige Shizuku |
+| 1. Basic | Settings → Battery → **Battery protection → Maximum** (locks at 80%) | zero |
+| 2. Thermal | rest the device on a passive aluminum heatsink / ventilated stand; keep it out of the sun | zero |
+| 3. Bypass | **`pass_through`**: the board is powered by the charger and the battery **stops charging** (~40–50%) | low, requires Shizuku |
 
-### Bypass de verdade (`pass_through`)
+### Real bypass (`pass_through`)
 
-É o antigo "Pause USB Power Delivery" do Game Booster, mas fora dos jogos:
+It's the old "Pause USB Power Delivery" from Game Booster, but outside games:
 
 ```bash
-settings put system pass_through 1     # liga (bateria parada, placa alimentada)
-settings get system pass_through       # 1 = ligado
+settings put system pass_through 1     # on (battery idle, board powered)
+settings get system pass_through       # 1 = on
 ```
 
-Precisa de **Shizuku** (sem root) e de um carregador **USB-C PD com PPS** — o
-carregador original Samsung 25 W/45 W serve; hubs baratos costumam não repassar
-PPS e o bypass não ativa. O app da comunidade que automatiza isso com histerese,
-auto-recuperação do Shizuku e autostart é o
-[`ONDER1E/usbpdbs`](https://github.com/ONDER1E/usbpdbs) (o `tbp`, em shell, é o
-antecessor).
+Requires **Shizuku** (no root) and a **USB-C PD with PPS** charger — the original
+Samsung 25 W/45 W charger works; cheap hubs usually don't pass PPS through and
+the bypass doesn't activate. The community app that automates this with
+hysteresis, Shizuku self-recovery, and autostart is
+[`ONDER1E/usbpdbs`](https://github.com/ONDER1E/usbpdbs) (the `tbp`, in shell, is
+its predecessor).
 
-> **Não** é obrigatório. O nível 1 + nível 2 já resolvem 90% do problema; o
-> bypass é para quem vai deixar o aparelho ligado na tomada por meses.
+> It is **not** mandatory. Level 1 + level 2 already solve 90% of the problem;
+> the bypass is for anyone leaving the device plugged in for months.
 
-### O que o kit já faz
+### What the kit already does
 
-- `vps-runner.sh` chama `termux-wake-lock` (sem ele o Android suspende a CPU).
-- `vpsctl doctor` mostra bateria, temperatura (se `termux-api` instalado) e
-  avisa acima de 42 °C.
-- O README lista o "phantom process killer" e o "Não restrito" do Termux —
-  sem isso o Android mata os processos filhos em horas.
+- `vps-runner.sh` calls `termux-wake-lock` (without it Android suspends the CPU).
+- `vpsctl doctor` shows battery, temperature (if `termux-api` is installed), and
+  warns above 42 °C.
+- The README lists the "phantom process killer" and Termux's "Unrestricted" —
+  without those, Android kills child processes within hours.
 
-## 2. Backends possíveis (e o veredito)
+## 2. Possible backends (and the verdict)
 
-| Backend | Root? | Docker? | Núcleos | Overhead de syscall | Estado |
+| Backend | Root? | Docker? | Cores | Syscall overhead | Status |
 |---|---|---|---|---|---|
-| **proot-distro 5** (padrão do kit) | não | imagens OCI ✅ / daemon ❌ | todos (8) | ~2× no I/O de arquivos | estável, no Termux |
-| Termux nativo (sem proot) | não | não | todos | 1× | estável, mas sem isolamento |
-| **UML ARM64** (`linux-um-arm64`) | não | `dockerd` + overlay2 | **1 (uniprocessor)** | ~12× (pior que proot) | experimental |
-| Root por exploit + chroot | sim, por boot | parcial | todos | 1× | frágil/arriscado |
+| **proot-distro 5** (kit default) | no | OCI images ✅ / daemon ❌ | all (8) | ~2× on file I/O | stable, in Termux |
+| Native Termux (no proot) | no | no | all | 1× | stable, but no isolation |
+| **UML ARM64** (`linux-um-arm64`) | no | `dockerd` + overlay2 | **1 (uniprocessor)** | ~12× (worse than proot) | experimental |
+| Root via exploit + chroot | yes, per boot | partial | all | 1× | fragile/risky |
 
-### UML ARM64 — o que é verdade e o que não é
+### UML ARM64 — what's true and what isn't
 
-O projeto [`zalexdev/linux-um-arm64`](https://github.com/zalexdev/linux-um-arm64)
-é real e tecnicamente sério: roda um kernel Linux de verdade como processo de
-usuário, com `dockerd`/overlay2, `passt` e módulos. Mas os números do próprio
-README mostram o trade-off:
+The [`zalexdev/linux-um-arm64`](https://github.com/zalexdev/linux-um-arm64) project
+is real and technically serious: it runs a real Linux kernel as a user process,
+with `dockerd`/overlay2, `passt`, and modules. But its own README numbers show
+the trade-off:
 
-| µs/op (mediana, Poco F3) | nativo | proot | UML |
+| µs/op (median, Poco F3) | native | proot | UML |
 |---|---|---|---|
-| `syscall` (getppid) | 0,079 | 0,166 | **2,0** |
-| `openat` | 2,5 | 28,0 | **4,5** |
+| `syscall` (getppid) | 0.079 | 0.166 | **2.0** |
+| `openat` | 2.5 | 28.0 | **4.5** |
 | `fork+exec` | 3196 | **516** | 1187 |
 
-Ou seja: UML ganha no I/O de arquivos (~6× melhor que proot), mas **perde em
-syscall puro (~12× pior) e em fork/exec**. Para servir HTTP (muitos syscalls
-curtos), isso não é vantagem.
+In other words: UML wins on file I/O (~6× better than proot), but **loses on pure
+syscalls (~12× worse) and on fork/exec**. For serving HTTP (lots of short
+syscalls), that's not an advantage.
 
-E há três limitações que decidem contra:
+And there are three limitations that settle it against:
 
-1. **É uniprocessor.** O README diz explicitamente que UML é UP e que não há
-   controlador `cpuset`. Você perde 7 dos 8 núcleos do Snapdragon 8 Gen 3.
-2. **Não é upstream e não é mantido**: "I am not maintaining this and I am not
-   planning to shepherd it through review".
-3. **Kernel fora da árvore** rodando 24/7 = superfície de bug que ninguém vai
-   corrigir. O próprio README lista três bugs graves achados só ao rodar em
-   celular (PAC em `fork`, estado FP/SIMD em sinal, `PTRS_PER_PTE`).
+1. **It's uniprocessor.** The README says explicitly that UML is UP and there is
+   no `cpuset` controller. You lose 7 of the Snapdragon 8 Gen 3's 8 cores.
+2. **It's not upstream and not maintained**: "I am not maintaining this and I am
+   not planning to shepherd it through review".
+3. **Out-of-tree kernel** running 24/7 = a bug surface nobody will fix. The
+   README itself lists three serious bugs found only by running on a phone
+   (PAC on `fork`, FP/SIMD state on signal, `PTRS_PER_PTE`).
 
-**Veredito:** ótimo laboratório, péssimo alicerce para o VPS do dia a dia. E o
-motivo original de querer UML — Docker — **deixou de existir**: o `proot-distro`
-5 instala imagens OCI direto (`vpsctl new <nome> --imagem <ref>`).
+**Verdict:** great lab, terrible foundation for an everyday VPS. And the original
+reason for wanting UML — Docker — **no longer exists**: `proot-distro` 5 installs
+OCI images directly (`vpsctl new <name> --imagem <ref>`).
 
 ### Root (GhostLock / CVE-2026-43499)
 
-Os repositórios existem (`wxxsfxyzm/GhostLock-Galaxy`,
-`BuSung-dev/Root-My-Galaxy-Payloads`) e a CVE é real (rtmutex/futex no kernel).
-Mas, ao contrário do que circula:
+The repositories exist (`wxxsfxyzm/GhostLock-Galaxy`,
+`BuSung-dev/Root-My-Galaxy-Payloads`) and the CVE is real (rtmutex/futex in the
+kernel). But, contrary to what circulates:
 
-- A tabela de perfis do `GhostLock-Galaxy` registra **SM-F9560** (variante
-  chinesa). O seu é **SM-F956B**; o exploit casa o `uname -r` exato e
-  **rejeita kernel não listado**. O próprio README diz que o alvo Snapdragon
-  "must be validated separately".
-- É root **por boot**: reiniciou, voltou a stock. Para um servidor que precisa
-  voltar sozinho depois de atualização/crash, isso é uma regressão.
-- Exige patch de segurança anterior a outubro/2026.
+- The `GhostLock-Galaxy` profile table lists **SM-F9560** (Chinese variant). Yours
+  is **SM-F956B**; the exploit matches the exact `uname -r` and **rejects
+  unlisted kernels**. The README itself says the Snapdragon target "must be
+  validated separately".
+- It's root **per boot**: reboot and you're back to stock. For a server that must
+  come back on its own after an update/crash, that's a regression.
+- It requires a security patch older than October 2026.
 
-**Veredito:** só faz sentido se você aceitar re-root manual a cada reboot e
-tiver um perfil de kernel para o seu firmware. Para 24/7, não.
+**Verdict:** only makes sense if you accept manual re-rooting on every reboot and
+have a kernel profile for your firmware. For 24/7, no.
 
-## 3. Se você quiser trocar de backend depois
+## 3. If you want to switch backends later
 
-O kit foi desenhado para que a camada de aplicação não saiba onde roda. Só três
-pontos são específicos do Android:
+The kit was designed so the application layer doesn't know where it runs. Only
+three points are Android-specific:
 
-1. `proot-distro login/run` → viraria `systemd-run`, `docker run` ou `chroot`
-2. `vps-runner.sh` → viraria systemd ou restart policy do Docker
-3. `termux-wake-lock` / Termux:Boot → somem
+1. `proot-distro login/run` → would become `systemd-run`, `docker run`, or `chroot`
+2. `vps-runner.sh` → would become systemd or Docker restart policy
+3. `termux-wake-lock` / Termux:Boot → disappear
 
-`app.env`, `srv/app/start.sh`, o `Caddyfile` e os comandos do `vpsctl` são Linux
-puro. Migrar para um N100 é trocar essas três peças — não reescrever os apps.
+`app.env`, `srv/app/start.sh`, the `Caddyfile`, and the `vpsctl` commands are
+pure Linux. Migrating to an N100 is swapping those three pieces — not rewriting
+the apps.

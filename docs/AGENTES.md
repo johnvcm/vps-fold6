@@ -1,192 +1,194 @@
-# Para agentes: contrato operacional
+# For agents: operational contract
 
-Este arquivo é para quem **automatiza** o Fold — inclusive outro agente de IA.
-Ele não repete o README: fixa as regras que, se violadas, quebram o servidor de
-formas difíceis de diagnosticar.
+This file is for anyone who **automates** the Fold — including another AI
+agent. It doesn't repeat the README: it sets the rules that, if violated, break
+the server in ways that are hard to diagnose.
 
-## Invariantes (não negocie)
+## Invariants (do not negotiate)
 
-1. **Tudo nasce pelo app Termux, nunca por `adb shell run-as`.**
-   Processos iniciados por adb ficam no domínio SELinux `runas_app`; ali o
-   `initdb` do Postgres **trava para sempre** em `selecting default max_connections`
-   (0% de CPU, sem erro, sem timeout). Para subir tudo:
+1. **Everything starts through the Termux app, never via `adb shell run-as`.**
+   Processes started by adb stay in the SELinux domain `runas_app`; there,
+   Postgres's `initdb` **hangs forever** at `selecting default max_connections`
+   (0% CPU, no error, no timeout). To bring everything up:
    ```bash
-   bash ~/vps/bin/vps-boot.sh        # de dentro do Termux
+   bash ~/vps/bin/vps-boot.sh        # from inside Termux
    ```
-   Confira onde você está: `cat /proc/self/attr/current`
-   (`untrusted_app_27` = bom · `runas_app` = initdb vai travar).
+   Check where you are: `cat /proc/self/attr/current`
+   (`untrusted_app_27` = good · `runas_app` = initdb will hang).
 
-2. **Nunca sobrescreva `app.env` inteiro em um deploy.** Configuração do dono
-   (chaves, limites) vive em `/srv/secrets.env` (chmod 600) e é carregada pelo
-   `start.sh`. Um deploy que reescreve `app.env` apaga a chave da IA — já
-   aconteceu. Escreva só o que você gerencia, ou crie o arquivo apenas se não
-   existir.
+2. **Never overwrite the entire `app.env` in a deploy.** The owner's
+   configuration (keys, limits) lives in `/srv/secrets.env` (chmod 600) and is
+   loaded by `start.sh`. A deploy that rewrites `app.env` wipes the AI key — it
+   has already happened. Write only what you manage, or create the file only if
+   it doesn't exist.
 
-3. **Bancos são nativos (Termux), não dentro do container.** No proot o
-   `initdb` aborta com `data directory has wrong ownership` (proot emula root,
-   o processo roda como postgres). Um banco e um usuário por projeto.
+3. **Databases are native (Termux), not inside the container.** In proot,
+   `initdb` aborts with `data directory has wrong ownership` (proot emulates
+   root, the process runs as postgres). One database and one user per project.
 
-4. **Não existe `/tmp` gravável.** Socket do Postgres e arquivos temporários vão
-   para `$PREFIX/tmp`. Scripts devem usar `mktemp`, nunca `/tmp/x`.
+4. **There is no writable `/tmp`.** The Postgres socket and temporary files go
+   to `$PREFIX/tmp`. Scripts must use `mktemp`, never `/tmp/x`.
 
-5. **`app.env` é lido com `source`.** Valor com espaço exige aspas:
-   `START_CMD="python3 /srv/app/app.py"`. Sem aspas o bash atribui
-   `START_CMD=python3` e **executa** o `.py` (`Permission denied`, supervisor em
-   loop com exit 127/2).
+5. **`app.env` is read with `source`.** A value with spaces requires quotes:
+   `START_CMD="python3 /srv/app/app.py"`. Without quotes, bash sets
+   `START_CMD=python3` and **executes** the `.py` (`Permission denied`,
+   supervisor in a loop with exit 127/2).
 
-6. **`cloudflared` sempre pelo wrapper** (`cf` / `cf_bg` em `vps-lib.sh`):
-   `proot -b $PREFIX/etc/resolv.conf:/etc/resolv.conf`, `SSL_CERT_FILE`, e
-   `env -u TUNNEL_NAME -u TUNNEL_TOKEN`. Sem isso: DNS não resolve, certificado
-   desconhecido, ou ele tenta um túnel nomeado (`Error locating origin cert`).
+6. **`cloudflared` always through the wrapper** (`cf` / `cf_bg` in `vps-lib.sh`):
+   `proot -b $PREFIX/etc/resolv.conf:/etc/resolv.conf`, `SSL_CERT_FILE`, and
+   `env -u TUNNEL_NAME -u TUNNEL_TOKEN`. Without that: DNS doesn't resolve,
+   unknown certificate, or it tries a named tunnel (`Error locating origin cert`).
 
-7. **Não rode dois `cloudflared`.** A config não declara `metrics:` justamente
-   porque uma instância antiga viva faz a nova morrer com
-   `bind: address already in use` e o site fica **530**.
+7. **Do not run two `cloudflared` instances.** The config deliberately doesn't
+   declare `metrics:` because an old live instance makes the new one die with
+   `bind: address already in use` and the site goes **530**.
 
-8. **`vpsctl destroy` apaga banco e arquivos.** Nunca em produção sem ordem
-   explícita do dono.
+8. **`vpsctl destroy` deletes the database and files.** Never in production
+   without the owner's explicit order.
 
-## Receitas
+## Recipes
 
-### Subir um serviço novo (com banco)
+### Bring up a new service (with a database)
 
 ```bash
-vpsctl new <nome> --tipo node|python [--sem-db] [--sem-redis] [--repo URL]
-vpsctl env <nome>        # ajustar START_CMD/BUILD_CMD
-vpsctl deploy <nome>
-vpsctl doctor            # tem que fechar com "tudo certo"
+vpsctl new <name> --tipo node|python [--sem-db] [--sem-redis] [--repo URL]
+vpsctl env <name>        # adjust START_CMD/BUILD_CMD
+vpsctl deploy <name>
+vpsctl doctor            # must end with "all good"
 ```
 
-### Publicar com domínio próprio (Cloudflare Tunnel, modo local)
+### Publish with your own domain (Cloudflare Tunnel, local mode)
 
 ```bash
-vpsctl edge setup --local      # login no navegador; cria o túnel nomeado
-vpsctl expose <nome> <sub>.<dominio>     # cria CNAME + recarrega Caddy
+vpsctl edge setup --local      # browser login; creates the named tunnel
+vpsctl expose <name> <sub>.<domain>     # creates CNAME + reloads Caddy
 ```
 
-Pré-requisitos que já estão feitos no Fold: `TUNNEL_NAME` em `~/vps/etc/global.env`
-e `~/vps/edge/credentials.json`.
+Prerequisites already done on the Fold: `TUNNEL_NAME` in `~/vps/etc/global.env`
+and `~/vps/edge/credentials.json`.
 
-### Publicar sem domínio (Tailscale Funnel)
+### Publish without a domain (Tailscale Funnel)
 
 ```bash
-vpsctl edge tailscale          # imprime o link de login, se preciso
-vpsctl publico <nome> [/rota]  # https://<host>.ts.net/<rota>
-vpsctl privado <nome>
+vpsctl edge tailscale          # prints the login link, if needed
+vpsctl publico <name> [/route]  # https://<host>.ts.net/<rota>
+vpsctl privado <name>
 ```
 
-O Funnel **remove o prefixo** antes de encaminhar (`/rota/x` chega como `/x`).
-Por isso cada rota aponta direto para a porta do projeto — rotear por caminho no
-Caddy não funcionaria. Projetos `--tipo static` ganham um Caddy próprio com
-`try_files`, numa porta só deles, exatamente por isso.
+Funnel **strips the prefix** before forwarding (`/route/x` arrives as `/x`).
+That's why each route points directly to the project's port — routing by path
+in Caddy would not work. `--tipo static` projects get their own Caddy with
+`try_files`, on a port of their own, precisely for that reason.
 
-### Publicar temporário (sem conta)
+### Temporary publish (no account)
 
 ```bash
-vpsctl rapido <nome>     # URL *.trycloudflare.com
+vpsctl rapido <name>     # *.trycloudflare.com URL
 vpsctl rapido off
 ```
 
-URL aleatória, muda a cada restart. Serve para webhook/demo, não para endereço
-fixo.
+Random URL, changes on every restart. Good for webhooks/demos, not for a fixed
+address.
 
 ### Backup
 
-Roda sozinho todo dia (`BACKUP_HORA`, padrão 3h) pelo watchdog; não instale cron
-para isso. Para conferir ou forçar:
+Runs by itself every day (`BACKUP_HORA`, default 3h) via the watchdog; don't
+install cron for that. To check or force it:
 
 ```bash
 vpsctl backup status
 vpsctl backup
 ```
 
-Se mexer em dados importantes, rode `vpsctl backup` **antes** e confira com
-`vpsctl backup status` (modo, repositório e número de snapshots) — backup vazio
-passa silencioso.
+If you touch important data, run `vpsctl backup` **before** and check with
+`vpsctl backup status` (mode, repository, snapshot count) — an empty backup
+passes silently.
 
-Em modo restic, **nunca** aplique retenção por idade no destino: o `forget
---prune` do restic é quem poda. Um `rclone delete --min-age` no repositório
-destrói o backup inteiro.
+In restic mode, **never** apply age-based retention on the destination: restic's
+`forget --prune` is what prunes. An `rclone delete --min-age` on the repository
+destroys the entire backup.
 
-Três detalhes do restic no Android que custam tempo:
+Three restic details on Android that cost time:
 
-- **Código de saída 3 é sucesso.** O sistema nega `xattr` em `/data`, o restic
-  avisa e sai com 3 mesmo salvando o snapshot. Tratar 3 como falha faz o backup
-  rodar duas vezes.
-- **Não existe `--no-xattrs`** no build do Termux; a flag derruba o comando.
-- **A senha precisa existir fora do aparelho.** `vpsctl backup senha` publica a
-  cópia de recuperação; sem ela, aparelho perdido = backup ilegível.
+- **Exit code 3 is success.** The system denies `xattr` on `/data`, restic
+  warns and exits with 3 even when it saves the snapshot. Treating 3 as failure
+  makes the backup run twice.
+- **There is no `--no-xattrs`** in the Termux build; the flag breaks the command.
+- **The password must exist off the device.** `vpsctl backup senha` publishes
+  the recovery copy; without it, a lost device = an unreadable backup.
 
-`vpsctl doctor` acusa `✖` quando o backup local ou o envio ao Drive passa de
-48 h sem sucesso. Se você mudar a rotina, mantenha essa checagem: backup que
-para em silêncio é o mesmo que não existir.
+`vpsctl doctor` flags `✖` when the local backup or the upload to Drive goes more
+than 48 h without success. If you change the routine, keep that check: a backup
+that stops silently is the same as not existing.
 
-### Fazer o projeto aparecer certo no painel OLED (`vpsctl tela`)
+### Make the project show up correctly on the OLED dashboard (`vpsctl tela`)
 
-O painel mostra os projetos **em função do uso** (mais requisições no último
-minuto primeiro, depois CPU e memória) e lê isso de três lugares. Para o seu
-projeto aparecer bem:
+The dashboard shows projects **by usage** (most requests in the last minute
+first, then CPU and memory) and reads that from three places. For your project
+to show up properly:
 
-1. **Crie por `vpsctl new` e publique com `vpsctl expose <nome> <dominio>`.**
-   O painel conta as requisições pelo `Host` no log de acesso do Caddy
-   (`~/vps/logs/caddy-access.log`, JSON). Sem `DOMAIN` no `meta.env` não há
-   contagem; tráfego direto em `127.0.0.1:<porta>` não é contado.
-2. **Exponha `GET /api/health` → 200**, rápido, sem autenticação e sem consulta
-   pesada (um `select 1` no máximo). O painel chama a cada 2 s (timeout de
-   0,5 s) para mostrar estado e latência; se a rota não existir, cai para um
-   teste TCP na porta (sem validar o que respondeu).
-3. **Rode o app dentro da árvore do container** (`start.sh` → Supervisor →
-   proot; o `meta.env` já traz `ALIAS=vps-<nome>`). CPU, memória e contagem de
-   processos do projeto são somados pela árvore do proot desse alias. App que
-   daemoniza com `setsid`/`nohup` para fora do container sai da conta.
+1. **Create it with `vpsctl new` and publish it with `vpsctl expose <name> <domain>`.**
+   The dashboard counts requests by `Host` in Caddy's access log
+   (`~/vps/logs/caddy-access.log`, JSON). Without `DOMAIN` in `meta.env` there
+   is no counting; direct traffic to `127.0.0.1:<port>` is not counted.
+2. **Expose `GET /api/health` → 200**, fast, without authentication or heavy
+   queries (a `select 1` at most). The dashboard calls it every 2 s (0.5 s
+   timeout) to show status and latency; if the route doesn't exist, it falls
+   back to a TCP test on the port (without validating what answered).
+3. **Run the app inside the container tree** (`start.sh` → Supervisor → proot;
+   `meta.env` already carries `ALIAS=vps-<name>`). CPU, memory, and the project's
+   process count are summed by the proot tree of that alias. An app that
+   daemonizes with `setsid`/`nohup` outside the container drops out of the count.
 
-Não é preciso instrumentar o app para contar requisições: o log do Caddy já
-registra cada chamada HTTP. Trabalho fora de HTTP (worker, bot) não entra nas
-requisições, mas aparece em CPU/memória se rodar no container.
+You don't need to instrument the app to count requests: Caddy's log already
+records every HTTP call. Work outside HTTP (worker, bot) doesn't count toward
+requests, but shows up in CPU/memory if it runs in the container.
 
-O coletor lê do `meta.env` só `NOME`, `TIPO`, `PORT`, `DOMAIN`, `ALIAS` e
-`ENABLED` — nunca senha — e não altera nada nos projetos.
+The collector reads only `NOME`, `TIPO`, `PORT`, `DOMAIN`, `ALIAS`, and
+`ENABLED` from `meta.env` — never a password — and changes nothing in the
+projects.
 
-### Antes de concluir qualquer mudança
+### Before wrapping up any change
 
 ```bash
 vpsctl doctor                                   # local
-curl -s https://<sub>.<dominio>/__vps/health    # borda (de fora da rede)
-curl -s https://<sub>.<dominio>/               # app respondendo
+curl -s https://<sub>.<domain>/__vps/health     # edge (from outside the network)
+curl -s https://<sub>.<domain>/               # app responding
 ```
 
-Para um serviço novo com banco, prove também que o app lê o banco
-(`vpsctl logs <nome>`, uma rota que faça SELECT) e que o backup roda
+For a new service with a database, also prove the app reads the database
+(`vpsctl logs <name>`, a route that does a SELECT) and that the backup runs
 (`vpsctl backup`).
 
-## Onde está cada coisa
+## Where everything lives
 
-| caminho | o que é |
+| path | what it is |
 |---|---|
-| `~/vps/etc/global.env` | configuração do dono (portas, túnel, limites) |
-| `~/vps/edge/` | Caddyfile, `cloudflared.yml`, `credentials.json`, binários |
-| `~/vps/apps/<nome>/meta.env` | estado do projeto (porta, domínio, rota, banco) |
+| `~/vps/etc/global.env` | owner configuration (ports, tunnel, limits) |
+| `~/vps/edge/` | Caddyfile, `cloudflared.yml`, `credentials.json`, binaries |
+| `~/vps/apps/<name>/meta.env` | project state (port, domain, route, database) |
 | `~/vps/logs/` | caddy, cloudflared, runner, tailscaled, `<app>.log` |
-| `~/vps/state/` | pids, marcadores de tentativa |
-| `$PREFIX/var/lib/proot-distro/containers/vps-<nome>/rootfs` | sistema do projeto |
-| dentro do container | `/srv/app` (código), `/srv/app.env`, `/srv/secrets.env`, `/srv/logs` |
+| `~/vps/state/` | pids, attempt markers |
+| `$PREFIX/var/lib/proot-distro/containers/vps-<name>/rootfs` | project filesystem |
+| inside the container | `/srv/app` (code), `/srv/app.env`, `/srv/secrets.env`, `/srv/logs` |
 
-## Diagnóstico rápido por sintoma
+## Quick diagnosis by symptom
 
-| sintoma | causa provável | onde olhar |
+| symptom | likely cause | where to look |
 |---|---|---|
-| 502/503 no domínio | app não escutou ou morreu | `vpsctl logs <app>`, `srv/logs/app.err.log` |
-| **530** no domínio | túnel não conectado | `~/vps/logs/cloudflared.log` (metrics/porta) |
-| 404 no domínio | `DOMAIN`/`CNAME` errado ou Caddy sem a rota | `~/vps/edge/Caddyfile`, `vpsctl ls` |
-| página em branco, asset 200 | build errado (base path) | `dist/index.html` |
-| `initdb` travado | processo veio do adb (`runas_app`) | `/proc/self/attr/current` |
-| `wrong ownership` no initdb | Postgres dentro do container | usar banco nativo |
-| `could not create lock file "/tmp/..."` | socket em `/tmp` | `unix_socket_directories=$PREFIX/tmp` |
-| supervisor em loop (exit 127/2) | `START_CMD` sem aspas / caminho errado | `srv/app.env`, `srv/logs/app.err.log` |
-| port forwarding não funciona | **CGNAT** da operadora | `upnpc -l \| grep ExternalIPAddress` (100.64–127.x) |
-| celular "sumiu" da rede | dormiu / trocou de rede | `vpsctl doctor`, Funnel continua no ar |
+| 502/503 on the domain | app didn't listen or died | `vpsctl logs <app>`, `srv/logs/app.err.log` |
+| **530** on the domain | tunnel not connected | `~/vps/logs/cloudflared.log` (metrics/port) |
+| 404 on the domain | wrong `DOMAIN`/`CNAME` or Caddy missing the route | `~/vps/edge/Caddyfile`, `vpsctl ls` |
+| blank page, asset 200 | wrong build (base path) | `dist/index.html` |
+| `initdb` hung | process came from adb (`runas_app`) | `/proc/self/attr/current` |
+| `wrong ownership` in initdb | Postgres inside the container | use the native database |
+| `could not create lock file "/tmp/..."` | socket in `/tmp` | `unix_socket_directories=$PREFIX/tmp` |
+| supervisor looping (exit 127/2) | unquoted `START_CMD` / wrong path | `srv/app.env`, `srv/logs/app.err.log` |
+| port forwarding doesn't work | ISP **CGNAT** | `upnpc -l \| grep ExternalIPAddress` (100.64–127.x) |
+| phone "vanished" from the network | it slept / switched networks | `vpsctl doctor`, Funnel stays up |
 
-## Limites que não se contornam
+## Limits you can't work around
 
-Sem root: não há Docker daemon, `systemd`, portas < 1024, `tun`/`iptables`,
-swap, nem cgroups. `proot-distro` não aninha. Um projeto = um processo.
+Without root: no Docker daemon, no `systemd`, no ports < 1024, no
+`tun`/`iptables`, no swap, no cgroups. `proot-distro` doesn't nest. One project
+= one process.

@@ -1,4 +1,4 @@
-name: checagens
+name: checks
 
 on:
   push:
@@ -9,11 +9,11 @@ permissions:
   contents: read
 
 jobs:
-  sintaxe:
+  syntax:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - name: Sintaxe dos scripts shell
+      - name: Shell script syntax
         run: |
           for f in install.sh bin/vpsctl bin/vps-lib.sh bin/vps-boot.sh \
                    bin/vps-runner.sh etc/provision-project.sh \
@@ -21,14 +21,14 @@ jobs:
             echo "bash -n $f"
             bash -n "$f"
           done
-      - name: Coletor do painel (Python)
+      - name: OLED dashboard collector (Python)
         run: |
           python3 -m py_compile bin/vps-tela.py
           rm -rf bin/__pycache__
-      - name: Sem arquivos de segredo versionados
+      - name: No secret files tracked
         run: |
-          # Configuração local e senhas nunca podem entrar no repositório.
+          # Local configuration and passwords must never enter the repository.
           if git ls-files | grep -E '(^|/)(global\.env|app\.env|secrets\.env|restic\.pass)$'; then
-            echo "::error::arquivo de segredo versionado — remova do índice e do histórico"
+            echo "::error::secret file tracked — remove it from the index and history"
             exit 1
           fi

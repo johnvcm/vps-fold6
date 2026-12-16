@@ -1,88 +1,88 @@
 # AGENTS.md
 
-Este repositório é o **kit que transforma um Galaxy Z Fold 6 (Android + Termux)
-em servidor pessoal**. Se você é um agente automatizando deploys aqui, leia
-`docs/AGENTES.md` antes de qualquer comando: ele fixa as regras que quebram o
-servidor de forma silenciosa.
+This repository is the **kit that turns a Galaxy Z Fold 6 (Android + Termux)
+into a personal server**. If you are an agent automating deploys here, read
+`docs/AGENTES.md` before any command: it sets the rules that break the server
+silently.
 
-## Regras de ouro
+## Golden rules
 
-1. **Suba tudo pelo app Termux, nunca por `adb shell run-as`.** Processo nascido
-   em `runas_app` faz o `initdb` do Postgres travar para sempre.
-2. **Nunca reescreva `app.env` inteiro num deploy.** Chaves e senhas vão em
-   `/srv/secrets.env` (chmod 600); um deploy que troca `app.env` apaga segredo.
-3. **Bancos são nativos no Termux** (um banco e um usuário por projeto), não
-   dentro do container.
-4. **Não existe `/tmp` gravável.** Use `mktemp` / `$PREFIX/tmp`.
-5. **`app.env` é lido com `source`:** valor com espaço exige aspas
+1. **Start everything through the Termux app, never via `adb shell run-as`.**
+   A process born in `runas_app` makes Postgres's `initdb` hang forever.
+2. **Never rewrite the entire `app.env` in a deploy.** Keys and passwords go in
+   `/srv/secrets.env` (chmod 600); a deploy that swaps `app.env` wipes a secret.
+3. **Databases are native in Termux** (one database and one user per project),
+   not inside the container.
+4. **There is no writable `/tmp`.** Use `mktemp` / `$PREFIX/tmp`.
+5. **`app.env` is read with `source`:** a value with spaces requires quotes
    (`START_CMD="python3 /srv/app/app.py"`).
-6. **`cloudflared` só pelo wrapper** (`cf`/`cf_bg`), e **um túnel só** — dois
-   processos dão `530`.
-7. **`vpsctl destroy` apaga banco e arquivos.** Nunca sem ordem explícita.
-8. **Sempre escute em `127.0.0.1`.** Quem expõe é o Caddy/túnel, não o app.
+6. **`cloudflared` only through the wrapper** (`cf`/`cf_bg`), and **one tunnel
+   only** — two processes give `530`.
+7. **`vpsctl destroy` deletes the database and files.** Never without an explicit
+   order.
+8. **Always listen on `127.0.0.1`.** Caddy/tunnel does the exposing, not the app.
 
-## Publicar um serviço novo
+## Publishing a new service
 
 ```bash
-vpsctl new <nome> --tipo node|python [--repo URL]
-vpsctl env <nome>                       # START_CMD/BUILD_CMD
-vpsctl deploy <nome>
-vpsctl expose <nome> <sub>.<dominio>    # Cloudflare Tunnel, HTTPS válido
-vpsctl doctor                           # tem que fechar "tudo certo"
+vpsctl new <name> --tipo node|python [--repo URL]
+vpsctl env <name>                       # START_CMD/BUILD_CMD
+vpsctl deploy <name>
+vpsctl expose <name> <sub>.<domain>     # Cloudflare Tunnel, valid HTTPS
+vpsctl doctor                           # must end with "all good"
 ```
 
-Sem domínio: `vpsctl publico <nome> /rota` (Tailscale Funnel) ou
-`vpsctl rapido <nome>` (URL temporária).
+Without a domain: `vpsctl publico <name> /route` (Tailscale Funnel) or
+`vpsctl rapido <name>` (temporary URL).
 
-Esqueleto pronto para copiar: `examples/app-node/` — um processo que serve
-`dist/` e `/api/*` na mesma porta, sem CORS.
+Ready-to-copy skeleton: `examples/app-node/` — one process serving `dist/` and
+`/api/*` on the same port, no CORS.
 
-## Ver o estado real antes de inventar
+## Check the real state before inventing
 
-Não confie em documentação para saber o que está rodando — pergunte ao aparelho:
+Don't trust documentation to know what's running — ask the device:
 
 ```bash
-vpsctl ls          # projetos, portas, domínios, estado, RAM/disco livres
-vpsctl publico     # URLs do Funnel
-vpsctl doctor      # tudo que deveria estar vivo
+vpsctl ls          # projects, ports, domains, status, free RAM/disk
+vpsctl publico     # Funnel URLs
+vpsctl doctor      # everything that should be alive
 vpsctl backup status
 ```
 
-Antes de criar um projeto, `vpsctl ls` evita escolher porta ocupada (o `new` já
-aloca a próxima livre, mas o mapa ajuda a entender o ambiente).
+Before creating a project, `vpsctl ls` avoids picking a busy port (`new` already
+allocates the next free one, but the map helps understand the environment).
 
-## Verificar antes de dizer que acabou
+## Verify before saying you're done
 
 ```bash
 vpsctl doctor
-curl -s https://<sub>.<dominio>/__vps/health      # borda
-curl -s https://<sub>.<dominio>/                  # app
-vpsctl backup status                              # rotina de backup
+curl -s https://<sub>.<domain>/__vps/health      # edge
+curl -s https://<sub>.<domain>/                   # app
+vpsctl backup status                              # backup routine
 ```
 
 ## Git
 
-- **`main` é o que roda no aparelho.** Não commite direto nela sem necessidade.
-- Trabalhe em branch: `feat/…`, `fix/…`, `docs/…`.
-- Commits em **Conventional Commits**, em português, no imperativo
-  (`feat(backup): rotina diária…`). O corpo explica *por que*, não *o que*.
-- Merge com `--no-ff` (o histórico mostra o agrupamento).
-- Tags `vX.Y.Z` marcam versões do kit que foram para o aparelho; ver
-  `CHANGELOG.md`.
+- **`main` is what runs on the device.** Don't commit directly to it without need.
+- Work on a branch: `feat/…`, `fix/…`, `docs/…`.
+- **Conventional Commits**, in English, imperative mood
+  (`feat(backup): daily routine…`). The body explains *why*, not *what*.
+- Merge with `--no-ff` (the history shows the grouping).
+- Tags `vX.Y.Z` mark kit versions that went to the device; see `CHANGELOG.md`.
 
-## Mapa rápido
+## Quick map
 
-| caminho | o que é |
+| path | what it is |
 |---|---|
-| `install.sh` | instala tudo (idempotente) |
+| `install.sh` | installs everything (idempotent) |
 | `bin/vpsctl` | CLI: new, deploy, expose, backup, doctor |
-| `bin/vps-lib.sh` | estado, portas, bancos, Caddy, túnel, backup |
-| `bin/vps-runner.sh` | watchdog (serviços + backup diário) |
-| `bin/vps-boot.sh` | ordem de subida após reboot |
-| `etc/provision-project.sh` | roda dentro do container |
-| `docs/AGENTES.md` | **contrato operacional (leia primeiro)** |
-| `docs/ARQUITETURA.md` | por que proot, CGNAT, SELinux, túnel |
-| `docs/EXEMPLOS.md` | receitas por tipo de projeto |
-| `docs/LICOES.md` | aprendizados de implantação (cache/SW, login Google, SSE, agente de IA) |
-| `examples/app-node/` | esqueleto API + SPA numa porta |
-| `bin/vps-tela.py` · `bin/vps-tela.html` | painel OLED local (`vpsctl tela`): coletor + página |
+| `bin/vps-lib.sh` | state, ports, databases, Caddy, tunnel, backup |
+| `bin/vps-runner.sh` | watchdog (services + daily backup) |
+| `bin/vps-boot.sh` | startup order after reboot |
+| `etc/provision-project.sh` | runs inside the container |
+| `docs/AGENTES.md` | **operational contract (read first)** |
+| `docs/ARQUITETURA.md` | why proot, CGNAT, SELinux, tunnel |
+| `docs/EXEMPLOS.md` | recipes by project type |
+| `docs/LICOES.md` | deployment lessons learned (cache/SW, Google login, SSE, AI agent) |
+| `examples/app-node/` | API + SPA skeleton on one port |
+| `bin/vps-tela.py` · `bin/vps-tela.html` | local OLED dashboard (`vpsctl tela`): collector + page |

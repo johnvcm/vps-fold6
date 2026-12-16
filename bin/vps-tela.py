@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Coletor do painel local do VPS (vpsctl tela).
+"""Data collector for the local VPS dashboard (vpsctl tela).
 
-Escreve ~/vps/tela/stats.json a cada 2 s com o que dá para ler no Android
-sem root: bateria (termux-battery-status), temperaturas (thermal zones),
-frequências dos clusters, uso de CPU (top), memória (/proc/meminfo), disco
-(statvfs), processos (ps), serviços do kit (pidfiles + porta) e backup.
+Writes ~/vps/tela/stats.json every 2 s with what can be read on Android
+without root: battery (termux-battery-status), temperatures (thermal zones),
+cluster frequencies, CPU usage (top), memory (/proc/meminfo), disk
+(statvfs), processes (ps), kit services (pidfiles + port) and backup.
 
-O painel HTML (vps-tela.html) lê esse JSON pelo Caddy em /__vps/stats.json.
-Nada daqui sai para a internet: as rotas /__vps/* só existem no :8080 local.
+The HTML dashboard (vps-tela.html) reads this JSON through Caddy at /__vps/stats.json.
+Nothing here leaves to the internet: /__vps/* routes only exist on the local :8080.
 """
 from __future__ import annotations
 
@@ -29,21 +29,21 @@ APPS_DIR = VPS_HOME / "apps"
 INTERVALO = 2.0
 
 DIAS = [
-    "segunda-feira",
-    "terça-feira",
-    "quarta-feira",
-    "quinta-feira",
-    "sexta-feira",
-    "sábado",
-    "domingo",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
 ]
 
-# Zonas térmicas que interessam (as outras são de câmera/modems).
+# Thermal zones we care about (the others belong to cameras/modems).
 ZONAS = {
     "cpu-0-0-0": "CPU",
     "gpuss-0": "GPU",
-    "ddr": "Memória",
-    "battery": "Bateria",
+    "ddr": "Memory",
+    "battery": "Battery",
 }
 
 
@@ -55,7 +55,7 @@ def ler_texto(caminho: Path) -> str:
 
 
 def ler_env(caminho: Path) -> dict[str, str]:
-    """Lê um arquivo KEY=VALUE (global.env, meta.env) sem executar nada."""
+    """Read a KEY=VALUE file (global.env, meta.env) without executing anything."""
     dados: dict[str, str] = {}
     for linha in ler_texto(caminho).splitlines():
         linha = linha.strip()
@@ -98,7 +98,7 @@ def ler_pid(caminho: Path) -> int | None:
 
 
 def porta_ms(porta: int | None) -> float | None:
-    """Conecta em 127.0.0.1:porta e devolve a latência em ms (None = não responde)."""
+    """Connect to 127.0.0.1:port and return latency in ms (None = no response)."""
     if not porta:
         return None
     inicio = time.perf_counter()
@@ -109,7 +109,7 @@ def porta_ms(porta: int | None) -> float | None:
         return None
 
 
-# ---------------------------------------------------------------- fontes
+# ---------------------------------------------------------------- sources
 
 _ultima_bateria: dict | None = None
 _bateria_em = 0.0
@@ -132,17 +132,17 @@ def bateria() -> dict | None:
     status = str(b.get("status") or "").upper()
     plug = str(b.get("plugged") or "").upper()
     status_texto = {
-        "CHARGING": "Carregando",
-        "DISCHARGING": "Na bateria",
-        "FULL": "Carregada",
-        "NOT_CHARGING": "Pausada",
+        "CHARGING": "Charging",
+        "DISCHARGING": "On battery",
+        "FULL": "Charged",
+        "NOT_CHARGING": "Paused",
         "UNKNOWN": "—",
     }.get(status, status.title() or "—")
     plug_texto = {
-        "PLUGGED_AC": "tomada",
+        "PLUGGED_AC": "wall",
         "PLUGGED_USB": "USB",
-        "PLUGGED_WIRELESS": "sem fio",
-        "UNPLUGGED": "sem cabo",
+        "PLUGGED_WIRELESS": "wireless",
+        "UNPLUGGED": "unplugged",
     }.get(plug, plug.lower() or "")
     return {
         "percentual": b.get("percentage"),
@@ -176,7 +176,7 @@ def temperaturas() -> list[dict]:
         if -20 < celsius < 120:
             vistos.add(tipo)
             saida.append({"nome": ZONAS[tipo], "celsius": celsius})
-    ordem = {"CPU": 0, "GPU": 1, "Memória": 2, "Bateria": 3}
+    ordem = {"CPU": 0, "GPU": 1, "Memory": 2, "Battery": 3}
     saida.sort(key=lambda z: ordem.get(z["nome"], 9))
     return saida
 
@@ -188,8 +188,8 @@ _uso_cache_em = 0.0
 
 
 def _idle_us(cpu: int) -> int | None:
-    """Tempo ocioso acumulado do núcleo (soma dos estados de cpuidle, em microssegundos).
-    O /proc/stat é bloqueado no Android, mas o cpuidle de cada núcleo é legível."""
+    """Accumulated idle time of the core (sum of cpuidle states, in microseconds).
+    /proc/stat is blocked on Android, but each core's cpuidle is readable."""
     base = Path(f"/sys/devices/system/cpu/cpu{cpu}/cpuidle")
     try:
         estados = [p for p in base.iterdir() if p.name.startswith("state")]
@@ -224,8 +224,8 @@ def _cpus() -> list[int]:
 
 
 def nucleos() -> list[dict]:
-    """Uso (%) e frequência (MHz) de cada núcleo, calculado pela variação do cpuidle
-    desde a amostra anterior. A primeira leitura faz uma amostra curta de 0,25 s."""
+    """Usage (%) and frequency (MHz) of each core, calculated from the cpuidle delta
+    since the previous sample. The first read does a short 0.25 s sample."""
     global _idle_anterior, _mono_anterior, _uso_cache, _uso_cache_em
 
     agora = time.monotonic()
@@ -234,7 +234,7 @@ def nucleos() -> list[dict]:
         _mono_anterior = time.monotonic()
         time.sleep(0.25)
         agora = time.monotonic()
-    # atualiza o cálculo a cada ~1 s (o loop é de 2 s); entre leituras, devolve o cache
+    # update the calculation every ~1 s (the loop is 2 s); between reads, return the cache
     if _uso_cache and agora - _uso_cache_em < 0.9:
         return [dict(n, mhz=_freq_mhz(n["cpu"])) for n in _uso_cache]
 
@@ -343,7 +343,7 @@ def processos(limite: int = 5) -> list[dict]:
         nome = os.path.basename(comm.strip())
         if nome in ignorar or not pid_txt.isdigit():
             continue
-        # com.termux* são serviços do próprio app Android, não do servidor.
+        # com.termux* are services of the Android app itself, not the server.
         if nome.startswith("com."):
             continue
         try:
@@ -357,7 +357,7 @@ def processos(limite: int = 5) -> list[dict]:
             )
         except ValueError:
             continue
-    # Agrupa processos com o mesmo nome (ex.: vários "node") somando memória.
+    # Group processes with the same name (e.g. several "node") summing memory.
     agrupado: dict[str, dict] = {}
     for item in itens:
         atual = agrupado.get(item["nome"])
@@ -370,11 +370,11 @@ def processos(limite: int = 5) -> list[dict]:
     return lista[:limite]
 
 
-# ------------------------------------------------------------------ uso por projeto
-# O painel mostra os projetos em função do uso:
-#  - requisições: log de acesso do Caddy (formato JSON), contadas por Host;
-#  - CPU e memória: soma dos processos da árvore do proot do container;
-#  - latência/estado: GET /api/health do projeto (fallback: conexão TCP na porta).
+# ------------------------------------------------------------------ usage per project
+# The dashboard shows projects based on usage:
+#  - requests: Caddy access log (JSON format), counted by Host;
+#  - CPU and memory: sum of the processes in the container's proot tree;
+#  - latency/state: GET /api/health of the project (fallback: TCP connect to the port).
 LOG_ACESSO = VPS_HOME / "logs" / "caddy-access.log"
 _log_offset = 0
 _log_pedidos: dict[str, list[float]] = {}
@@ -382,14 +382,14 @@ _log_erros: dict[str, list[float]] = {}
 
 
 def _ler_novos_pedidos() -> None:
-    """Lê só o que foi acrescentado ao log do Caddy desde a última leitura."""
+    """Read only what was appended to the Caddy log since the last read."""
     global _log_offset
     try:
         tamanho = LOG_ACESSO.stat().st_size
     except OSError:
         return
     if tamanho < _log_offset:
-        _log_offset = 0  # log rotacionado: recomeça
+        _log_offset = 0  # log rotated: start over
     if tamanho <= _log_offset:
         return
     try:
@@ -407,7 +407,7 @@ def _ler_novos_pedidos() -> None:
     for linha in completo.splitlines():
         texto = linha.decode("utf-8", errors="ignore").strip()
         if not texto.startswith("{"):
-            continue  # linhas antigas em formato console (antes da troca para json)
+            continue  # old lines in console format (before switching to json)
         try:
             item = json.loads(texto)
         except json.JSONDecodeError:
@@ -484,7 +484,7 @@ def _cpu_ticks(pid: int) -> int | None:
 
 
 def _uso_projetos(apps: list[dict[str, str]]) -> dict[str, dict]:
-    """CPU (%) instantânea, memória (MB) e nº de processos de cada container."""
+    """Instant CPU (%), memory (MB) and process count for each container."""
     procs, filhos = _tabela_ps()
     agora = time.monotonic()
     resultado: dict[str, dict] = {}
@@ -520,7 +520,7 @@ def _uso_projetos(apps: list[dict[str, str]]) -> dict[str, dict]:
 
 
 def health_ms(porta: int | None) -> float | None:
-    """Latência de GET /api/health (contrato dos projetos); se não houver, TCP na porta."""
+    """Latency of GET /api/health (project contract); if absent, TCP on the port."""
     if not porta:
         return None
     inicio = time.perf_counter()
@@ -529,7 +529,7 @@ def health_ms(porta: int | None) -> float | None:
         with urllib.request.urlopen(pedido, timeout=0.5) as resp:
             if resp.status == 200:
                 return round((time.perf_counter() - inicio) * 1000, 1)
-    except Exception:  # noqa: BLE001 — projeto sem /api/health ou fora do ar
+    except Exception:  # noqa: BLE001 — project without /api/health or down
         pass
     return porta_ms(porta)
 
@@ -556,7 +556,7 @@ def servicos(glob: dict[str, str]) -> list[dict]:
     _ler_novos_pedidos()
     agora_epoch = time.time()
 
-    # metadados dos projetos primeiro, para calcular uso (processos + log) em bloco
+    # project metadata first, to compute usage (processes + log) in bulk
     metas_apps: list[dict[str, str]] = []
     if APPS_DIR.is_dir():
         for pasta in sorted(APPS_DIR.iterdir()):
@@ -582,7 +582,7 @@ def servicos(glob: dict[str, str]) -> list[dict]:
         pid = ler_pid(STATE_DIR / arquivo)
         return pid, pid_vivo(pid)
 
-    # Borda e bases compartilhadas
+    # Edge and shared databases
     _, caddy_vivo = pid_estado(Path("caddy.pid"))
     lista.append(
         {
@@ -596,7 +596,7 @@ def servicos(glob: dict[str, str]) -> list[dict]:
     _, tunel_vivo = pid_estado(Path("cloudflared.pid"))
     lista.append(
         {
-            "nome": "Túnel Cloudflare",
+            "nome": "Cloudflare Tunnel",
             "grupo": "base",
             "estado": "up" if tunel_vivo else "down",
             "respostaMs": None,
@@ -632,21 +632,21 @@ def servicos(glob: dict[str, str]) -> list[dict]:
         }
     )
 
-    # Projetos do kit (lê só os campos seguros do meta.env — nunca senha).
+    # Kit projects (reads only safe meta.env fields — never passwords).
     for meta in metas_apps:
         nome = meta["nome"]
         tipo = meta["tipo"]
         porta = int(meta["porta"]) if meta["porta"].isdigit() else None
         dominio = meta["dominio"]
         if tipo == "static":
-            estado, ms = "estatico", None
+            estado, ms = "static", None
         else:
             _, vivo = pid_estado(Path(f"{meta['dir']}.pid"))
             ms = health_ms(porta) if vivo else None
             if vivo and ms is not None:
                 estado = "up"
             elif vivo:
-                estado = "sem-resposta"
+                estado = "no-response"
             else:
                 estado = "down"
         uso = uso_apps.get(nome, {"cpu": 0.0, "memMb": 0.0, "processos": 0})
@@ -698,8 +698,8 @@ def backup() -> dict:
 
 
 def versao_pagina() -> str:
-    """Identidade da página instalada (mtime + tamanho): muda a cada deploy do HTML.
-    O painel aberto compara com a que carregou e se recarrega sozinho quando difere."""
+    """Identity of the installed page (mtime + size): changes on every HTML deploy.
+    The open dashboard compares it with the one it loaded and reloads itself when it differs."""
     try:
         st = (TELA_DIR / "index.html").stat()
         return f"{st.st_mtime_ns}-{st.st_size}"
@@ -707,8 +707,8 @@ def versao_pagina() -> str:
         return ""
 
 
-# Horário de Brasília: o Android do Fold fica em GMT (TZ vazio no Termux) e o
-# Brasil não tem mais horário de verão desde 2019 — UTC-3 fixo é exato.
+# Brasília time: the Fold's Android is in GMT (empty TZ in Termux) and
+# Brazil has no daylight saving since 2019 — fixed UTC-3 is exact.
 FUSO_BR = -3 * 3600
 
 
@@ -748,13 +748,13 @@ def escrever(dados: dict) -> None:
     os.replace(temporario, TELA_DIR / "stats.json")
 
 
-# ------------------------------------------------------------------ atalho em tela cheia
-# Manifest + ícones: "Adicionar à tela inicial" no Chrome cria um atalho que abre
-# o painel em display "fullscreen" — sem barra de endereço nenhuma.
+# ------------------------------------------------------------------ fullscreen shortcut
+# Manifest + icons: "Add to Home screen" in Chrome creates a shortcut that opens
+# the dashboard in "fullscreen" display — with no address bar at all.
 MANIFEST = {
-    "name": "Fold · Painel",
-    "short_name": "Painel",
-    "description": "Stats do VPS no Fold",
+    "name": "Fold Dashboard",
+    "short_name": "Dashboard",
+    "description": "Server stats on the Fold",
     "start_url": "/__vps/tela/",
     "scope": "/__vps/tela/",
     "display": "fullscreen",
@@ -769,7 +769,7 @@ MANIFEST = {
 
 
 def _png_icone(tamanho: int) -> bytes:
-    """Ícone simples (relógio âmbar sobre preto) gerado sem dependências."""
+    """Simple icon (amber clock on black) generated without dependencies."""
     import struct
     import zlib
 
@@ -778,7 +778,7 @@ def _png_icone(tamanho: int) -> bytes:
     larg = max(2.0, tamanho * 0.05)
     linhas = []
     for y in range(tamanho):
-        linha = bytearray([0])  # filtro PNG 0
+        linha = bytearray([0])  # PNG filter 0
         dy = y - meio
         for x in range(tamanho):
             dx = x - meio
@@ -838,7 +838,7 @@ def principal() -> int:
         inicio = time.monotonic()
         try:
             escrever(coletar())
-        except Exception as erro:  # noqa: BLE001 — o painel nunca deve cair por uma fonte
+        except Exception as erro:  # noqa: BLE001 — the dashboard must never crash because of one source
             print(f"vps-tela: {erro}", file=sys.stderr, flush=True)
         if uma_vez:
             break

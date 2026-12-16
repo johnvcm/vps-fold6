@@ -1,25 +1,25 @@
 name: Bug
-description: Algo não funcionou como a documentação diz
+description: Something didn't work as the documentation says
 title: "bug: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Obrigado por reportar! **Não inclua tokens, senhas, IPs reais nem prints de
-        `secrets.env`/`global.env`.** Vulnerabilidades vão em Security → Advisories
-        (veja SECURITY.md).
+        Thanks for reporting! **Do not include tokens, passwords, real IPs, or
+        screenshots of `secrets.env`/`global.env`.** Vulnerabilities go in
+        Security → Advisories (see SECURITY.md).
   - type: textarea
     id: oque
     attributes:
-      label: O que aconteceu
-      description: O que você tentou fazer, o que esperava e o que aconteceu de fato.
+      label: What happened
+      description: What you tried to do, what you expected, and what actually happened.
     validations:
       required: true
   - type: textarea
     id: passos
     attributes:
-      label: Passos para reproduzir
+      label: Steps to reproduce
       placeholder: |
         1. vpsctl new ...
         2. vpsctl deploy ...
@@ -29,30 +29,30 @@ body:
   - type: input
     id: versao
     attributes:
-      label: Versão do kit
-      description: Tag ou commit (`git describe --tags`).
+      label: Kit version
+      description: Tag or commit (`git describe --tags`).
       placeholder: v1.6.0
     validations:
       required: true
   - type: input
     id: aparelho
     attributes:
-      label: Aparelho e Android
+      label: Device and Android
       placeholder: Galaxy Z Fold 6 · Android 16 (One UI 8.5)
     validations:
       required: true
   - type: textarea
     id: diagnostico
     attributes:
-      label: Diagnóstico
-      description: Saída de `vpsctl doctor`, `vpsctl ls` e trechos relevantes de `vpsctl logs <app>` (sem segredos).
+      label: Diagnostics
+      description: Output of `vpsctl doctor`, `vpsctl ls`, and relevant excerpts of `vpsctl logs <app>` (no secrets).
       render: text
     validations:
       required: false
   - type: checkboxes
     id: limpo
     attributes:
-      label: Antes de enviar
+      label: Before submitting
       options:
-        - label: Revisei o texto e removi tokens, senhas, IPs reais e dados pessoais.
+        - label: I reviewed the text and removed tokens, passwords, real IPs, and personal data.
           required: true
