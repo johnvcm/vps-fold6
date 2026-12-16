@@ -7,8 +7,9 @@ qualquer próximo projeto neste kit.
 Formato de cada item: **o que aparece → por que → o que fazer**. No fim há um
 checklist para copiar e uma tabela de sintoma → causa.
 
-> Os casos citados (MeuApp, `app.seudominio.com`, `auth.seudominio.com`) são só
-> exemplos concretos; os princípios são do kit, não do app.
+> Os casos citados (um app de finanças, `app.seudominio.com`,
+> `auth.seudominio.com`) são só exemplos concretos; os princípios são do kit,
+> não do app.
 
 ---
 
@@ -16,7 +17,7 @@ checklist para copiar e uma tabela de sintoma → causa.
 
 ### 1.1 Streaming (SSE) atravessa o túnel — se você não atrapalhar
 
-Medido no MeuApp: pelo caminho navegador → Cloudflare → túnel → Caddy → app, os
+Medido num app real: pelo caminho navegador → Cloudflare → túnel → Caddy → app, os
 pedaços de um stream SSE chegaram a cada ~20 ms (o primeiro token levou ~5 s
 por causa do raciocínio do modelo, não da rede). Ou seja: **não precisa de
 WebSocket nem de gambiarra** para streaming atrás do túnel.

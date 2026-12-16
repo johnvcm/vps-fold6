@@ -1,5 +1,9 @@
 # VPS no Galaxy Z Fold 6
 
+[![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-2ea44f.svg)](LICENSE)
+[![Contribuições bem-vindas](https://img.shields.io/badge/contribui%C3%A7%C3%B5es-bem--vindas-4a2f63.svg)](CONTRIBUTING.md)
+![Termux + Android](https://img.shields.io/badge/Termux-Android-ffb454.svg)
+
 Servidor Linux pessoal rodando 24/7 num celular Android **sem root**, com isolamento por projeto (um container por app), HTTPS público e SSH de qualquer lugar. Roda tanto **seu código** quanto **imagens Docker prontas** (n8n, Gitea, MinIO, Uptime Kuma...).
 
 ```
@@ -19,6 +23,10 @@ Internet
         ├─ vps-n8n/      imagem Docker n8nio/n8n (entrypoint da própria imagem)
         └─ vps-site/     estático servido pelo Caddy
 ```
+
+> **Projeto de código aberto (MIT).** Issues e PRs são bem-vindos — veja
+> [`CONTRIBUTING.md`](CONTRIBUTING.md). O kit mexe no boot e no SSH do seu
+> aparelho: leia a documentação antes e use por sua conta e risco (sem garantia).
 
 ---
 
@@ -580,3 +588,20 @@ $PREFIX/var/lib/proot-distro/containers/<vps-nome>/
 ```
 
 Documentação complementar: [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) · [`docs/EXEMPLOS.md`](docs/EXEMPLOS.md) · [`docs/LICOES.md`](docs/LICOES.md) · [`docs/HARDWARE.md`](docs/HARDWARE.md)
+
+---
+
+## Contribuindo
+
+Contribuições são bem-vindas: correções de documentação, receitas novas em
+`docs/EXEMPLOS.md`, bugs nos scripts e melhorias no kit ou no painel OLED.
+Leia [`CONTRIBUTING.md`](CONTRIBUTING.md) antes de abrir um PR (estilo de
+commits, como testar no aparelho e o que nunca commitar). Ao participar, você
+concorda com o [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
+
+Encontrou um problema de segurança? Siga [`SECURITY.md`](SECURITY.md) em vez de
+abrir uma issue pública.
+
+## Licença
+
+[MIT](LICENSE) © 2026 João Victor Monteiro de Macedo.
