@@ -94,7 +94,7 @@ That's why **Postgres and Redis run natively in Termux**, outside the container:
 The trade-off is explicit: you gain functionality and density, you lose the
 ability to run different Postgres versions per project. For a personal VPS,
 it's the right trade. Anyone who needs another version can spin up a
-`postgres:16` container as an *image* (`--imagem` mode) on its own port.
+`postgres:16` container as an *image* (`--image` mode) on its own port.
 
 The isolation that matters remains: each project has a `DATABASE_URL` with its
 own user and password, and Redis with its own index — one app can't read

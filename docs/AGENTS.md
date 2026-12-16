@@ -51,7 +51,7 @@ the server in ways that are hard to diagnose.
 ### Bring up a new service (with a database)
 
 ```bash
-vpsctl new <name> --tipo node|python [--sem-db] [--sem-redis] [--repo URL]
+vpsctl new <name> --type node|python [--no-db] [--no-redis] [--repo URL]
 vpsctl env <name>        # adjust START_CMD/BUILD_CMD
 vpsctl deploy <name>
 vpsctl doctor            # must end with "all good"
@@ -71,20 +71,20 @@ and `~/vps/edge/credentials.json`.
 
 ```bash
 vpsctl edge tailscale          # prints the login link, if needed
-vpsctl publico <name> [/route]  # https://<host>.ts.net/<rota>
-vpsctl privado <name>
+vpsctl public <name> [/route]  # https://<host>.ts.net/<route>
+vpsctl private <name>
 ```
 
 Funnel **strips the prefix** before forwarding (`/route/x` arrives as `/x`).
 That's why each route points directly to the project's port — routing by path
-in Caddy would not work. `--tipo static` projects get their own Caddy with
+in Caddy would not work. `--type static` projects get their own Caddy with
 `try_files`, on a port of their own, precisely for that reason.
 
 ### Temporary publish (no account)
 
 ```bash
-vpsctl rapido <name>     # *.trycloudflare.com URL
-vpsctl rapido off
+vpsctl quick <name>     # *.trycloudflare.com URL
+vpsctl quick off
 ```
 
 Random URL, changes on every restart. Good for webhooks/demos, not for a fixed
@@ -92,7 +92,7 @@ address.
 
 ### Backup
 
-Runs by itself every day (`BACKUP_HORA`, default 3h) via the watchdog; don't
+Runs by itself every day (`BACKUP_HOUR`, default 3h) via the watchdog; don't
 install cron for that. To check or force it:
 
 ```bash
@@ -114,14 +114,14 @@ Three restic details on Android that cost time:
   warns and exits with 3 even when it saves the snapshot. Treating 3 as failure
   makes the backup run twice.
 - **There is no `--no-xattrs`** in the Termux build; the flag breaks the command.
-- **The password must exist off the device.** `vpsctl backup senha` publishes
+- **The password must exist off the device.** `vpsctl backup recovery` publishes
   the recovery copy; without it, a lost device = an unreadable backup.
 
 `vpsctl doctor` flags `✖` when the local backup or the upload to Drive goes more
 than 48 h without success. If you change the routine, keep that check: a backup
 that stops silently is the same as not existing.
 
-### Make the project show up correctly on the OLED dashboard (`vpsctl tela`)
+### Make the project show up correctly on the OLED dashboard (`vpsctl panel`)
 
 The dashboard shows projects **by usage** (most requests in the last minute
 first, then CPU and memory) and reads that from three places. For your project
@@ -144,9 +144,9 @@ You don't need to instrument the app to count requests: Caddy's log already
 records every HTTP call. Work outside HTTP (worker, bot) doesn't count toward
 requests, but shows up in CPU/memory if it runs in the container.
 
-The collector reads only `NOME`, `TIPO`, `PORT`, `DOMAIN`, `ALIAS`, and
-`ENABLED` from `meta.env` — never a password — and changes nothing in the
-projects.
+The collector reads only `NAME`, `TYPE`, `PORT`, `DOMAIN`, `ALIAS`, and
+`ENABLED` from `meta.env` (legacy `NOME`/`TIPO` are read as fallback) — never a
+password — and changes nothing in the projects.
 
 ### Before wrapping up any change
 

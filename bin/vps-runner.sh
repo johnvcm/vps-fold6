@@ -82,10 +82,10 @@ tick() {
     fi
   fi
 
-  # OLED panel: once enabled with 'vpsctl tela', comes back up with the
-  # server (including after a reboot).
-  if [ -f "$STATE_DIR/tela.ativo" ]; then
-    ensure tela tela_start
+  # OLED panel: once enabled with 'vpsctl panel', comes back up with the
+  # server (including after a reboot). Legacy tela.ativo still recognized.
+  if [ -f "$STATE_DIR/panel.enabled" ] || [ -f "$STATE_DIR/tela.ativo" ]; then
+    ensure panel panel_start
   fi
 
   local app

@@ -6,7 +6,7 @@ one Node process serves the frontend build and the API on the **same origin**.
 ## Bring it up on the Fold
 
 ```bash
-vpsctl new myapp --tipo node
+vpsctl new myapp --type node
 ```
 
 Then copy these files into the container:
@@ -49,7 +49,7 @@ curl -s https://app.example.com/api/health    # {"ok":true}
 ## What to change
 
 - `server.js`: look for `YOUR API HERE`. The project database already arrives
-  ready at `/etc/vps/banco.env` (`DATABASE_URL`), loaded by `start.sh`.
+  ready at `/etc/vps/db.env` (`DATABASE_URL`), loaded by `start.sh`.
 - `start.sh`: leave it as is — it's the file that makes the secrets reach the
   process.
-- Secrets never in `app.env`: use `/srv/secrets.env` (see `docs/AGENTES.md`).
+- Secrets never in `app.env`: use `/srv/secrets.env` (see `docs/AGENTS.md`).

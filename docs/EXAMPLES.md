@@ -9,7 +9,7 @@ Ready-made recipes. Each assumes the kit is installed and `vpsctl doctor` is gre
 A common case: a Python process that loads a CSV dataset and builds an in-memory index (high RSS, ~1–2 GB), with streaming responses.
 
 ```bash
-vpsctl new search --tipo python --repo https://github.com/you/search-project.git
+vpsctl new search --type python --repo https://github.com/you/search-project.git
 ```
 
 Adjustments in `vpsctl env search`:
@@ -37,7 +37,7 @@ vpsctl logs search -f
 Frontend: if the API already serves the static build, nothing else is needed. If you prefer to separate them:
 
 ```bash
-vpsctl new search-web --tipo static
+vpsctl new search-web --type static
 # copy web/dist to ~/vps/apps/search-web/site/
 vpsctl expose search-web search.example.com
 ```
@@ -53,7 +53,7 @@ Specific cautions:
 ## 2. Node API + Postgres
 
 ```bash
-vpsctl new api --tipo node --repo https://github.com/you/api.git
+vpsctl new api --type node --repo https://github.com/you/api.git
 ```
 
 `vpsctl env api`:
@@ -66,7 +66,7 @@ DATABASE_URL=postgresql://api:PASSWORD@127.0.0.1:5432/apidb
 SESSION_SECRET=change-me
 ```
 
-`DATABASE_URL` already exists in `/etc/vps/banco.env` with the right port — `start.sh` loads that file automatically, so you usually don't need to declare it.
+`DATABASE_URL` already exists in `/etc/vps/db.env` with the right port — `start.sh` loads that file automatically, so you usually don't need to declare it.
 
 Migrations on deploy:
 
@@ -91,7 +91,7 @@ vpsctl logs api -f
 When the project has a frontend (React/Vite) **and** an API, the simplest approach is **a single process** serving both on the same port. Benefits: no CORS, session cookie works in the browser and the WebView, a single domain.
 
 ```bash
-vpsctl new myapp --tipo node
+vpsctl new myapp --type node
 ```
 
 Structure inside the container:
@@ -132,14 +132,14 @@ Details that have broken things in practice:
   tunnel; send a `: ping` every 25 s so Cloudflare doesn't cut it at ~100 s.
   An SSE response needs `Cache-Control: no-cache, no-transform` and
   `X-Accel-Buffering: no`; an error after 200 becomes an `error` event (see
-  `docs/LICOES.md` §1.1 and §6.6).
+  `docs/LESSONS.md` §1.1 and §6.6).
 - **SPA cache**: `index.html`, `sw.js`/`registerSW.js`/`workbox-*`, and the
   manifest **must never** be cached (`no-store`); only hashed `/assets/*` are
-  `immutable`. Without that, the deploy doesn't reach the user (see `docs/LICOES.md` §3).
+  `immutable`. Without that, the deploy doesn't reach the user (see `docs/LESSONS.md` §3).
 - **Session**: `httpOnly` cookie + `SameSite=Lax`. In the Android app (WebView)
   the cookie persists between openings.
 - **Deploy**: `rsync` the `dist/` and the server bundle; restart with
-  `vpsctl restart`. Don't rewrite `app.env` (see `docs/AGENTES.md`).
+  `vpsctl restart`. Don't rewrite `app.env` (see `docs/AGENTS.md`).
 
 Publish:
 
@@ -153,7 +153,7 @@ curl -s https://app.example.com/api/health
 ## 3. Static site (no container, no process)
 
 ```bash
-vpsctl new site --tipo static
+vpsctl new site --type static
 rsync -av --delete ./dist/ u0_aXXX@100.x.y.z:~/vps/apps/site/site/
 vpsctl expose site site.example.com
 ```
@@ -176,10 +176,10 @@ Then `vpsctl deploy site`.
 No `udocker` or daemon needed: `proot-distro` 5 installs the image straight from the registry and the kit runs the **image's own entrypoint**.
 
 ```bash
-vpsctl new n8n --imagem n8nio/n8n:latest --porta 5678
+vpsctl new n8n --image n8nio/n8n:latest --port 5678
 ```
 
-`--porta` is the port the **image** listens on (default is 80). `vpsctl` computes the corresponding port on the host (80 → 2080, 443 → 2443) and points Caddy at it.
+`--port` is the port the **image** listens on (default is 80). `vpsctl` computes the corresponding port on the host (80 → 2080, 443 → 2443) and points Caddy at it.
 
 Configuration in `~/vps/apps/n8n/app.env`:
 
@@ -199,11 +199,11 @@ vpsctl expose n8n n8n.example.com
 More examples:
 
 ```bash
-vpsctl new gitea  --imagem gitea/gitea:latest          --porta 3000
-vpsctl new minio  --imagem minio/minio:latest          --porta 9000
-vpsctl new uptime --imagem louislam/uptime-kuma:1      --porta 3001
-vpsctl new pg     --imagem postgres:16                 --porta 5432
-vpsctl new redis  --imagem redis:7-alpine              --porta 6379
+vpsctl new gitea  --image gitea/gitea:latest          --port 3000
+vpsctl new minio  --image minio/minio:latest          --port 9000
+vpsctl new uptime --image louislam/uptime-kuma:1      --port 3001
+vpsctl new pg     --image postgres:16                 --port 5432
+vpsctl new redis  --image redis:7-alpine              --port 6379
 ```
 
 Cautions:
@@ -211,18 +211,18 @@ Cautions:
 - **Persistence** — without `IMAGE_BINDS`, data lives inside the container and
   disappears on `destroy`. Point a volume at the image's data folder;
   `vpsctl backup` archives `~/vps/apps/<name>/` (including those volumes).
-- **Ports** — each image can only use the port it actually exposes; `--porta`
+- **Ports** — each image can only use the port it actually exposes; `--port`
   must match the app's `EXPOSE`/config.
 - **No `compose`** — one image = one process. Databases and cache don't need to
   be in the image: **Postgres and Redis already run natively in Termux**, with
-  one database/user per project (`--tipo python` without `--sem-db`).
+  one database/user per project (`--type python` without `--no-db`).
 
 ---
 
 ## 5. Bot / worker without an HTTP port
 
 ```bash
-vpsctl new bot --tipo python --sem-db --sem-redis
+vpsctl new bot --type python --no-db --no-redis
 ```
 
 ```bash
@@ -259,7 +259,7 @@ In code: `chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXEC
 5. One worker/single process — RAM is the scarce resource.
 6. Long streams have a heartbeat.
 7. `GET /api/health` answers 200 fast, without auth: that's what the OLED dashboard uses
-   for status and latency (`vpsctl tela`).
+   for status and latency (`vpsctl panel`).
 8. Published with `vpsctl expose` (`DOMAIN` in `meta.env`): that's what makes the
    project's requests count on the dashboard, by `Host` in Caddy's log.
 9. Runs inside the container, without daemonizing: that's how CPU and memory are counted

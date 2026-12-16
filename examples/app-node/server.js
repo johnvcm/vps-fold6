@@ -7,7 +7,7 @@ const { createServer } = require("node:http");
 const { readFile, stat } = require("node:fs/promises");
 const { join, normalize, extname } = require("node:path");
 
-const PORTA = Number(process.env.PORT ?? 9001);
+const PORT = Number(process.env.PORT ?? 9001);
 const DIST = process.env.DIST_DIR ?? "/srv/www";
 
 const MIME = {
@@ -24,14 +24,14 @@ const MIME = {
   ".webmanifest": "application/manifest+json",
 };
 
-async function estatico(pathname) {
-  const seguro = normalize(pathname).replace(/^(\.\.[/\\])+/, "");
-  const arquivo = join(DIST, seguro);
+async function serveStatic(pathname) {
+  const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, "");
+  const file = join(DIST, safe);
   try {
-    const info = await stat(arquivo);
+    const info = await stat(file);
     if (!info.isFile()) return null;
-    const corpo = await readFile(arquivo);
-    return { corpo, tipo: MIME[extname(arquivo)] ?? "application/octet-stream" };
+    const body = await readFile(file);
+    return { body, type: MIME[extname(file)] ?? "application/octet-stream" };
   } catch {
     return null;
   }
@@ -49,11 +49,11 @@ const server = createServer(async (req, res) => {
       return;
     }
 
-    // YOUR API HERE: routes, database (banco.env already provides DATABASE_URL), session.
+    // YOUR API HERE: routes, database (db.env already provides DATABASE_URL), session.
     // Example of reading the database with the driver installed in the project:
     //   const { Pool } = require("pg");
     //   const db = new Pool({ connectionString: process.env.DATABASE_URL });
-    //   const { rows } = await db.query("select now() as agora");
+    //   const { rows } = await db.query("select now() as now");
 
     res.statusCode = 404;
     res.end(JSON.stringify({ error: "route not found" }));
@@ -61,15 +61,15 @@ const server = createServer(async (req, res) => {
   }
 
   // ------------------------------------------------------------ static files
-  const achado = await estatico(url.pathname);
-  if (achado) {
-    res.setHeader("content-type", achado.tipo);
-    res.end(achado.corpo);
+  const found = await serveStatic(url.pathname);
+  if (found) {
+    res.setHeader("content-type", found.type);
+    res.end(found.body);
     return;
   }
 
   // SPA fallback: without this, F5 on an internal route gives 404.
-  const index = await estatico("/index.html");
+  const index = await serveStatic("/index.html");
   if (!index) {
     res.statusCode = 503;
     res.setHeader("content-type", "text/plain; charset=utf-8");
@@ -77,10 +77,10 @@ const server = createServer(async (req, res) => {
     return;
   }
   res.setHeader("content-type", "text/html; charset=utf-8");
-  res.end(index.corpo);
+  res.end(index.body);
 });
 
 // 127.0.0.1: Caddy/the tunnel exposes it, not the app.
-server.listen(PORTA, "127.0.0.1", () => {
-  console.log(`app on http://127.0.0.1:${PORTA} (dist: ${DIST})`);
+server.listen(PORT, "127.0.0.1", () => {
+  console.log(`app on http://127.0.0.1:${PORT} (dist: ${DIST})`);
 });

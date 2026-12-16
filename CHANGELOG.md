@@ -4,14 +4,52 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) ·
 semantic versioning. Each tag `vX.Y.Z` corresponds to a state that ran on
 the phone.
 
+## [1.10.0] — 2026-12-16
+
+### Changed
+
+- **Full English translation of the code** (comments, identifiers, log/CLI
+  messages, JSON keys and dashboard DOM/CSS/JS), with the canonical English CLI
+  names and flags:
+  - `vpsctl new --type/--image/--port/--no-db/--no-redis`,
+  - `vpsctl public`, `private`, `quick`,
+  - `vpsctl panel [open|stop|status|publish <domain> [--new-code] [--code CODE]|off|access]`,
+  - `vpsctl backup [now|status|drive|recovery|init]`.
+  - `bin/vps-tela.py`/`.html` renamed to `bin/vps-panel.py`/`.html` (the old
+    script name remains as a compatibility wrapper); `vps-tela.*` state/log
+    files became `panel.*`, `/__vps/panel/` is the canonical page path (legacy
+    `/__vps/tela/` still served), `panel.code` replaces `tela.code`, and the
+    dashboard JSON keys are English (`clock`, `system`, `battery`, `cpu.cores`,
+    `memory`, `storage`, `temperatures`, `services`, `processes`, `backup`).
+  - On-disk metadata is English (`meta.env`: `NAME`, `TYPE`, `CREATED`, `IMAGE`); `/etc/vps/db.env` replaces `banco.env` (legacy symlink kept);
+    backup artifacts use `secrets/`, `secrets.tgz` and `RESTORE.txt`;
+    `global.env` uses `BACKUP_HOUR`, `BACKUP_DAYS`, `PANEL_DOMAIN`, `PANEL_PORT`.
+
+### Added
+
+- **Backward compatibility (backfill) so the Portuguese CLI and older installs
+  keep working**:
+  - Portuguese commands and flags still accepted: `publico`, `privado`,
+    `rapido`, `tela` (`tela abrir|parar|publicar|acesso`), `backup agora|ver|senha`,
+    `--tipo`, `--imagem`, `--porta`, `--sem-db`, `--sem-redis`,
+    `--novo-codigo`, `--codigo`, `--nao-abrir`.
+  - `get_meta` falls back to old Portuguese keys/values (`NOME`, `TIPO=imagem`,
+    `CRIADO`, `IMAGEM`); `load_global` still reads old config names.
+  - `migrate_legacy_layout()` (run by `vpsctl doctor`, `init`, boot and panel
+    start, idempotent) rewrites `meta.env`/`global.env` keys, moves the panel
+    directory/code/log and backup state files (`tela.*`→`panel.*`,
+    `backup.ultimo`→`backup.last`, `backup.ok.remoto`→`backup.ok.remote`),
+    and converts in-container `banco.env` to `db.env` with a compat symlink.
+  - README section "Backward compatibility (Portuguese CLI and legacy layout)".
+
 ## [1.9.3] — 2026-12-16
 
 ### Changed
 
 - Genericized every example that used a real personal project name, dataset,
   package or endpoint (`SMA-LAI`/`sma`, `pedidos_ies_anonimizados`, `eden`,
-  Portuguese internal tool names) across README, `docs/EXEMPLOS.md`,
-  `docs/ARQUITETURA.md`, `docs/LICOES.md`, `bin/vpsctl` help and `install.sh`
+  Portuguese internal tool names) across README, `docs/EXAMPLES.md`,
+  `docs/ARCHITECTURE.md`, `docs/LESSONS.md`, `bin/vpsctl` help and `install.sh`
   messages; they now use neutral names (`myapp`, `search`, `corpus.csv`).
 - README public dashboard examples now use `example.com` instead of a
   Portuguese placeholder domain.
@@ -116,7 +154,7 @@ the phone.
 - `.gitignore` covers `global.env`, `app.env`, `secrets.env`, `*.pass`, `.env`,
   `__pycache__/` and local artifacts.
 - Backup/restore examples with generic names (`myapp`); cases in
-  `docs/LICOES.md` without a domain or personal project name.
+  `docs/LESSONS.md` without a domain or personal project name.
 
 ## [1.6.0] — 2026-12-15
 
@@ -154,7 +192,7 @@ the phone.
   - Android processes (`com.termux*`) out of the list.
 - Caddy: `log` on routes and `format json` in the access log — needed to
   count requests per project.
-- `docs/AGENTES.md`: project usage contract (publish with
+- `docs/AGENTS.md`: project usage contract (publish with
   `vpsctl expose`, expose `GET /api/health` → fast 200, run inside the
   container without daemonizing).
 
@@ -200,7 +238,7 @@ the phone.
   the app port (e.g. `EXTRA_HOSTS="auth.example.com=9004"`). Used for
   Google login in the Android app through the system browser. Apply with
   `vpsctl edge restart` (and create the CNAME for the new host).
-- **`docs/LICOES.md`**: deployment lessons learned distilled from a real app —
+- **`docs/LESSONS.md`**: deployment lessons learned distilled from a real app —
   SSE streaming behind the tunnel, Google login (GIS in the browser + OAuth through the
   system browser in the app), SPA/service worker cache, AI agent
   (budget, prompt cache, context, parallel, retry), backup and checklist
@@ -264,7 +302,7 @@ migrated a real app from another provider and is running 24/7 on the Fold.
 - `vpsctl backup [agora|status|drive]`.
 - **Tailscale Funnel** (`vpsctl publico/privado`) and a temporary **quick tunnel**
   (`vpsctl rapido`), to publish without a domain.
-- `docs/AGENTES.md`: operational contract with invariants, recipes and
+- `docs/AGENTS.md`: operational contract with invariants, recipes and
   diagnostics by symptom.
 - Root `AGENTS.md` and `examples/app-node/` (API + SPA on the same port).
 - `vps-boot.sh`: boot order (SSH → databases → tunnel → watchdog).

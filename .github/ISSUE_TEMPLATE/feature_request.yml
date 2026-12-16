@@ -30,7 +30,7 @@ body:
       options:
         - vpsctl / scripts
         - docs / examples
-        - OLED dashboard (tela)
+        - OLED dashboard (panel)
         - backup
         - edge (Caddy / tunnel / Tailscale)
         - other

@@ -23,7 +23,7 @@ jobs:
           done
       - name: OLED dashboard collector (Python)
         run: |
-          python3 -m py_compile bin/vps-tela.py
+          python3 -m py_compile bin/vps-panel.py bin/vps-tela.py
           rm -rf bin/__pycache__
       - name: No secret files tracked
         run: |

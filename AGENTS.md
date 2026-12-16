@@ -2,7 +2,7 @@
 
 This repository is the **kit that turns a Galaxy Z Fold 6 (Android + Termux)
 into a personal server**. If you are an agent automating deploys here, read
-`docs/AGENTES.md` before any command: it sets the rules that break the server
+`docs/AGENTS.md` before any command: it sets the rules that break the server
 silently.
 
 ## Golden rules
@@ -25,15 +25,15 @@ silently.
 ## Publishing a new service
 
 ```bash
-vpsctl new <name> --tipo node|python [--repo URL]
+vpsctl new <name> --type node|python [--repo URL]
 vpsctl env <name>                       # START_CMD/BUILD_CMD
 vpsctl deploy <name>
 vpsctl expose <name> <sub>.<domain>     # Cloudflare Tunnel, valid HTTPS
 vpsctl doctor                           # must end with "all good"
 ```
 
-Without a domain: `vpsctl publico <name> /route` (Tailscale Funnel) or
-`vpsctl rapido <name>` (temporary URL).
+Without a domain: `vpsctl public <name> /route` (Tailscale Funnel) or
+`vpsctl quick <name>` (temporary URL).
 
 Ready-to-copy skeleton: `examples/app-node/` — one process serving `dist/` and
 `/api/*` on the same port, no CORS.
@@ -44,7 +44,7 @@ Don't trust documentation to know what's running — ask the device:
 
 ```bash
 vpsctl ls          # projects, ports, domains, status, free RAM/disk
-vpsctl publico     # Funnel URLs
+vpsctl public     # Funnel URLs
 vpsctl doctor      # everything that should be alive
 vpsctl backup status
 ```
@@ -80,9 +80,9 @@ vpsctl backup status                              # backup routine
 | `bin/vps-runner.sh` | watchdog (services + daily backup) |
 | `bin/vps-boot.sh` | startup order after reboot |
 | `etc/provision-project.sh` | runs inside the container |
-| `docs/AGENTES.md` | **operational contract (read first)** |
-| `docs/ARQUITETURA.md` | why proot, CGNAT, SELinux, tunnel |
-| `docs/EXEMPLOS.md` | recipes by project type |
-| `docs/LICOES.md` | deployment lessons learned (cache/SW, Google login, SSE, AI agent) |
+| `docs/AGENTS.md` | **operational contract (read first)** |
+| `docs/ARCHITECTURE.md` | why proot, CGNAT, SELinux, tunnel |
+| `docs/EXAMPLES.md` | recipes by project type |
+| `docs/LESSONS.md` | deployment lessons learned (cache/SW, Google login, SSE, AI agent) |
 | `examples/app-node/` | API + SPA skeleton on one port |
-| `bin/vps-tela.py` · `bin/vps-tela.html` | local OLED dashboard (`vpsctl tela`): collector + page |
+| `bin/vps-panel.py` · `bin/vps-panel.html` | local OLED dashboard (`vpsctl panel`): collector + page |
