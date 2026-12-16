@@ -4,6 +4,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) ·
 semantic versioning. Each tag `vX.Y.Z` corresponds to a state that ran on
 the phone.
 
+## [1.9.2] — 2026-12-16
+
+### Changed
+
+- Public dashboard login form now supports password-manager autofill/save
+  (`autocomplete="current-password"` plus a hidden `fold` username) so the
+  code is one tap away in browsers that clear cookies.
+- Auth events (`login_page`, `login_ok`, `login_fail`, `dashboard_ok`,
+  `dashboard_unauth`, `login_blocked`) are logged with IP and user agent, never
+  the code, in `~/vps/logs/tela-auth.log` (auto-rotates at 500 KB).
+
 ## [1.9.1] — 2026-12-16
 
 ### Changed

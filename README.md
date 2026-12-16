@@ -415,7 +415,10 @@ vpsctl tela publicar off                       # disables the public hostname
   so you only type the code again on a new browser/device, after clearing
   cookies, or after rotating the code (or using `--novo-codigo`). Wrong
   attempts are limited to 8 per 10 minutes per IP. Log out at
-  `https://<domain>/__vps/logout`.
+  `https://<domain>/__vps/logout`. The form uses `autocomplete="current-password"`
+  (with a hidden username `fold`), so browser/password-manager autofill saves
+  and fills the code if a browser clears cookies. Login attempts and dashboard
+  opens are logged (event + IP, never the code) in `~/vps/logs/tela-auth.log`.
 - The auth server is part of the collector (`bin/vps-tela.py`) and listens
   only on `127.0.0.1:8081` (`TELA_PORT`); only the Cloudflare Tunnel exposes it
   (`TELA_DOMAIN` in `global.env`). LAN devices still get 403.

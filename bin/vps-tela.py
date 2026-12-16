@@ -37,6 +37,7 @@ INTERVALO = 2.0
 # loopback port; it only starts when ~/vps/etc/tela.code exists.
 TELA_PORT = int(os.environ.get("TELA_PORT") or 8081)
 CODE_FILE = VPS_HOME / "etc" / "tela.code"
+AUTH_LOG = VPS_HOME / "logs" / "tela-auth.log"
 COOKIE_NAME = "fold_dashboard"
 COOKIE_MAX_AGE = 180 * 24 * 3600
 MAX_FAILURES = 8
@@ -850,6 +851,22 @@ def garantir_pwa() -> None:
 _falhas: dict[str, list[float]] = {}
 _falhas_lock = threading.Lock()
 
+
+def registrar_acesso(evento: str, ip: str = "", detalhe: str = "") -> None:
+    """Append-only log (no secrets) to diagnose repeated logins: event, ip, detail."""
+    try:
+        AUTH_LOG.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if AUTH_LOG.stat().st_size > 500_000:
+                AUTH_LOG.replace(AUTH_LOG.with_suffix(".log.1"))
+        except OSError:
+            pass
+        linha = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {evento} ip={ip or '-'} {detalhe}".rstrip()
+        with AUTH_LOG.open("a", encoding="utf-8") as arquivo:
+            arquivo.write(linha + "\n")
+    except OSError:
+        pass
+
 MIME = {
     ".html": "text/html; charset=utf-8",
     ".json": "application/json; charset=utf-8",
@@ -899,6 +916,7 @@ def pagina_login(erro: str = "") -> bytes:
   input {{ width: 100%; height: 52px; border-radius: 14px; border: 1px solid #2a232f; background: #0b0a0d;
     color: #f5efea; font: inherit; font-size: 17px; letter-spacing: .06em; padding: 0 14px; outline: none; }}
   input:focus {{ border-color: #ffb454; }}
+  .oculto {{ position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }}
   button {{ width: 100%; height: 50px; margin-top: 14px; border: 0; border-radius: 999px; background: #ffb454;
     color: #1a0f02; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }}
   button:active {{ opacity: .85; }}
@@ -913,8 +931,9 @@ def pagina_login(erro: str = "") -> bytes:
   <h1>Server stats</h1>
   <p>Enter the access code to open the dashboard. This browser stays signed in for 180 days.</p>
   <form method="post" action="/login">
+    <input class="oculto" name="username" type="text" value="fold" autocomplete="username" tabindex="-1" aria-hidden="true">
     <label for="code">Access code</label>
-    <input id="code" name="code" type="password" autocomplete="off" autocapitalize="characters"
+    <input id="code" name="code" type="password" autocomplete="current-password" autocapitalize="characters"
            spellcheck="false" autofocus required placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX">
     <button type="submit">Enter</button>
   </form>
@@ -1016,7 +1035,9 @@ class _Handler(BaseHTTPRequestHandler):
         caminho = urllib.parse.urlsplit(self.path).path
         if caminho == "/":
             if self._autorizado():
+                registrar_acesso("root_ok", self._ip())
                 return self._redir("/__vps/tela/")
+            registrar_acesso("login_page", self._ip(), (self.headers.get("User-Agent") or "")[:90])
             return self._responder(200, pagina_login())
         if caminho == "/__vps/logout":
             cookie = f"{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
@@ -1025,7 +1046,9 @@ class _Handler(BaseHTTPRequestHandler):
             return self._redir("/", {"Set-Cookie": cookie})
         if caminho in ("/__vps/tela", "/__vps/tela/"):
             if not self._autorizado():
+                registrar_acesso("dashboard_unauth", self._ip())
                 return self._redir("/")
+            registrar_acesso("dashboard_ok", self._ip())
             return self._arquivo("index.html", renovar_cookie=True)
         if caminho.startswith("/__vps/tela/"):
             if not self._autorizado():
@@ -1058,6 +1081,7 @@ class _Handler(BaseHTTPRequestHandler):
             marcas = [t for t in _falhas.get(ip, []) if agora - t < FAILURE_WINDOW]
             _falhas[ip] = marcas
             if len(marcas) >= MAX_FAILURES:
+                registrar_acesso("login_blocked", ip)
                 return self._responder(
                     429, pagina_login("Too many attempts. Wait a few minutes and try again.")
                 )
@@ -1067,9 +1091,11 @@ class _Handler(BaseHTTPRequestHandler):
         if hmac.compare_digest(codigo_normalizado(digitado), codigo_normalizado(atual)):
             with _falhas_lock:
                 _falhas.pop(ip, None)
+            registrar_acesso("login_ok", ip)
             return self._redir("/__vps/tela/", {"Set-Cookie": self._cookie(atual)})
         with _falhas_lock:
             _falhas.setdefault(ip, []).append(agora)
+        registrar_acesso("login_fail", ip)
         return self._responder(401, pagina_login("Wrong code. Check the code and try again."))
 
 
