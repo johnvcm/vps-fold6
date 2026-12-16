@@ -367,8 +367,9 @@ vpsctl tela parar      # turns it off (the runner no longer starts it on its own
 ```
 
 - Local address: `http://127.0.0.1:8080/__vps/tela/` (also via the tailnet IP,
-  on the same port; LAN is blocked by the `remote_ip` guard). It isn't
-  published to the internet: `/__vps/*` routes only exist on local `:8080`.
+  on the same port; LAN is blocked by the `remote_ip` guard). By default it is
+  not published to the internet; to check it from outside home, see
+  [Public status page](#public-status-page-outside-home) below.
 - The page uses pure black (OLED turns pixels off). When you tap **Light up**, it
   enters fullscreen and asks the browser for a *wake lock* so the screen doesn't turn off
   while the dashboard is open. If fullscreen drops (Chrome requires a
@@ -392,6 +393,31 @@ vpsctl tela parar      # turns it off (the runner no longer starts it on its own
   back to TCP if the project doesn't have the route). So publish with
   `vpsctl expose` and expose `/api/health`: the contract for project creators
   is in `docs/AGENTES.md` ("Making the project show up correctly in the OLED dashboard").
+
+#### Public status page (outside home)
+
+To check the server from anywhere, publish the same dashboard on a tunnel
+hostname protected by a single **access code**:
+
+```bash
+vpsctl tela publicar vps-fold.seudominio.com   # code + DNS CNAME + tunnel route
+vpsctl tela acesso                             # shows the URL and the code again
+vpsctl tela publicar vps-fold.seudominio.com --novo-codigo   # rotates the code
+vpsctl tela publicar off                       # disables the public hostname
+```
+
+- The public address is `https://<domain>/` and shows a login page that asks
+  only for the **access code** (24 characters, generated on the phone and
+  saved in `~/vps/etc/tela.code`, chmod 600).
+- After the correct code, the browser gets an HttpOnly cookie (180 days) whose
+  value is an HMAC derived from the code — changing the code (or using
+  `--novo-codigo`) invalidates every session. Wrong attempts are limited to 8
+  per 10 minutes per IP. Log out at `https://<domain>/__vps/logout`.
+- The auth server is part of the collector (`bin/vps-tela.py`) and listens
+  only on `127.0.0.1:8081` (`TELA_PORT`); only the Cloudflare Tunnel exposes it
+  (`TELA_DOMAIN` in `global.env`). LAN devices still get 403.
+- The code lives only in `~/vps/etc/tela.code` (0600), never in `global.env`
+  or the repository.
 
 ### Secrets
 
