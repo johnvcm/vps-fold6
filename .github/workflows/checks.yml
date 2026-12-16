@@ -1,0 +1,34 @@
+name: checagens
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  sintaxe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sintaxe dos scripts shell
+        run: |
+          for f in install.sh bin/vpsctl bin/vps-lib.sh bin/vps-boot.sh \
+                   bin/vps-runner.sh etc/provision-project.sh \
+                   etc/termux-boot-90-vps.sh examples/app-node/start.sh; do
+            echo "bash -n $f"
+            bash -n "$f"
+          done
+      - name: Coletor do painel (Python)
+        run: |
+          python3 -m py_compile bin/vps-tela.py
+          rm -rf bin/__pycache__
+      - name: Sem arquivos de segredo versionados
+        run: |
+          # Configuração local e senhas nunca podem entrar no repositório.
+          if git ls-files | grep -E '(^|/)(global\.env|app\.env|secrets\.env|restic\.pass)$'; then
+            echo "::error::arquivo de segredo versionado — remova do índice e do histórico"
+            exit 1
+          fi

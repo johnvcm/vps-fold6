@@ -1,0 +1,58 @@
+name: Bug
+description: Algo não funcionou como a documentação diz
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por reportar! **Não inclua tokens, senhas, IPs reais nem prints de
+        `secrets.env`/`global.env`.** Vulnerabilidades vão em Security → Advisories
+        (veja SECURITY.md).
+  - type: textarea
+    id: oque
+    attributes:
+      label: O que aconteceu
+      description: O que você tentou fazer, o que esperava e o que aconteceu de fato.
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Passos para reproduzir
+      placeholder: |
+        1. vpsctl new ...
+        2. vpsctl deploy ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão do kit
+      description: Tag ou commit (`git describe --tags`).
+      placeholder: v1.6.0
+    validations:
+      required: true
+  - type: input
+    id: aparelho
+    attributes:
+      label: Aparelho e Android
+      placeholder: Galaxy Z Fold 6 · Android 16 (One UI 8.5)
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostico
+    attributes:
+      label: Diagnóstico
+      description: Saída de `vpsctl doctor`, `vpsctl ls` e trechos relevantes de `vpsctl logs <app>` (sem segredos).
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: limpo
+    attributes:
+      label: Antes de enviar
+      options:
+        - label: Revisei o texto e removi tokens, senhas, IPs reais e dados pessoais.
+          required: true

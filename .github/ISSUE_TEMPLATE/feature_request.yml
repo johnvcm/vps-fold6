@@ -1,0 +1,38 @@
+name: Ideia ou melhoria
+description: Sugerir um comando, receita, documentação ou melhoria no kit
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qual problema isso resolve?
+      description: Descreva a situação real (o que você tentou e onde travou).
+    validations:
+      required: true
+  - type: textarea
+    id: ideia
+    attributes:
+      label: Como você imagina a solução
+      description: Comando, comportamento, exemplo de uso ou doc.
+    validations:
+      required: true
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas consideradas
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área
+      options:
+        - vpsctl / scripts
+        - documentação / exemplos
+        - painel OLED (tela)
+        - backup
+        - borda (Caddy / túnel / Tailscale)
+        - outro
+    validations:
+      required: true

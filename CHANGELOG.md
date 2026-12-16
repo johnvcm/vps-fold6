@@ -4,6 +4,20 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) ·
 versionamento semântico. Cada tag `vX.Y.Z` corresponde a um estado que rodou no
 aparelho.
 
+## [1.7.0] — 2026-12-16
+
+### Adicionado
+
+- **Preparação para código aberto**: licença MIT, `CONTRIBUTING.md`,
+  `SECURITY.md` (modelo de ameaça e como relatar), `CODE_OF_CONDUCT.md`,
+  templates de issue e pull request, `CODEOWNERS`, `.github/workflows/checks.yml`
+  (sintaxe dos scripts shell, compilação do coletor Python e exemplo sem
+  domínio pessoal).
+- `.gitignore` cobre `global.env`, `app.env`, `secrets.env`, `*.pass`, `.env`,
+  `__pycache__/` e artefatos locais.
+- Exemplos de backup/restore com nomes genéricos (`meuapp`); casos em
+  `docs/LICOES.md` sem domínio ou nome de projeto pessoal.
+
 ## [1.6.0] — 2026-12-15
 
 ### Adicionado
@@ -86,7 +100,7 @@ aparelho.
   porta do app (ex.: `EXTRA_HOSTS="auth.seudominio.com=9004"`). Usado para o
   login com Google no app Android pelo navegador do sistema. Aplicar com
   `vpsctl edge restart` (e criar o CNAME do novo host).
-- **`docs/LICOES.md`**: aprendizados de implantação destilados do MeuApp —
+- **`docs/LICOES.md`**: aprendizados de implantação destilados de um app real —
   streaming SSE atrás do túnel, login Google (GIS no navegador + OAuth pelo
   navegador do sistema no app), cache de SPA/service worker, agente de IA
   (orçamento, cache de prompt, contexto, paralelo, retry), backup e checklist
@@ -136,7 +150,7 @@ dia, para sempre.
 ## [1.0.0] — 2026-12-13
 
 Primeira versão considerada estável: o kit instalou, publicou com domínio,
-migrou um app real (MeuApp) do GCP e está rodando 24/7 no Fold.
+migrou um app real de outro provedor e está rodando 24/7 no Fold.
 
 ### Adicionado
 

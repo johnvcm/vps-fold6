@@ -1,4 +1,24 @@
+# segredos e configuração local (nunca versionar)
+global.env
+app.env
+secrets.env
+*.pass
+.env
+.env.*
+
+# logs, backups e artefatos
 *.log
 *.tar.gz
-.DS_Store
+*.tgz
+*.sql
+*.sql.gz
+backups/
+__pycache__/
+*.pyc
+node_modules/
 edge/bin/
+
+# sistema / editor
+.DS_Store
+.idea/
+.vscode/
