@@ -4,6 +4,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) ·
 semantic versioning. Each tag `vX.Y.Z` corresponds to a state that ran on
 the phone.
 
+## [1.9.1] — 2026-12-16
+
+### Changed
+
+- Public status dashboard session cookie is now **sliding**: every load of
+  `/__vps/tela/` renews the HttpOnly cookie (`Set-Cookie` with the same HMAC,
+  Max-Age 180 days), so the access code only needs to be typed on a new
+  browser/device, after clearing cookies or after rotating the code.
+
 ## [1.9.0] — 2026-12-16
 
 ### Added
