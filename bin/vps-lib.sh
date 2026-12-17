@@ -72,6 +72,11 @@ load_global() {
   # Where to store the recovery copy (repository password + instructions).
   # Stays OUTSIDE the restic repository, in its own directory.
   : "${BACKUP_RECOVERY_REMOTE:=}"
+  # Extra absolute paths included in every snapshot (space-separated, no
+  # spaces inside a path). Use it for project data that lives outside
+  # ~/vps/apps and the containers' /srv, e.g. local voice models or deploy
+  # staging directories.
+  : "${BACKUP_EXTRA_PATHS:=}"
   : "${EDGE_TLS_HOST:=}"
   : "${EDGE_TLS_CERT:=}"
   : "${EDGE_TLS_KEY:=}"
@@ -80,7 +85,8 @@ load_global() {
          EDGE_TLS_HOST EDGE_TLS_CERT EDGE_TLS_KEY \
          BACKUP_HOUR BACKUP_DAYS RESTIC_REPOSITORY \
          RESTIC_KEEP_DAILY RESTIC_KEEP_WEEKLY RESTIC_KEEP_MONTHLY \
-         BACKUP_RECOVERY_REMOTE EXTRA_HOSTS PANEL_DOMAIN PANEL_PORT
+         BACKUP_RECOVERY_REMOTE EXTRA_HOSTS PANEL_DOMAIN PANEL_PORT \
+         BACKUP_EXTRA_PATHS
 }
 
 # ------------------------------------------------------------------ native databases
@@ -1141,6 +1147,38 @@ backup_restic() {
   cp "$EDGE_DIR/credentials.json" "$stage/secrets/" 2>/dev/null || true
   chmod -R go-rwx "$stage" 2>/dev/null || true
 
+  # Full cluster dump: roles, grants and every database (including test DBs).
+  # The per-app dumps below stay for selective restores.
+  if pg_running && command -v pg_dumpall >/dev/null 2>&1; then
+    if pg_dumpall -h 127.0.0.1 -p "$PG_PORT" -U postgres 2>/dev/null \
+         | gzip > "$stage/postgres-all.sql.gz"; then
+      [ -s "$stage/postgres-all.sql.gz" ] || rm -f "$stage/postgres-all.sql.gz"
+    else
+      rm -f "$stage/postgres-all.sql.gz"
+    fi
+  fi
+
+  # Redis: save and copy the RDB so sessions/queues survive a restore.
+  if redis_running; then
+    redis-cli -h 127.0.0.1 -p "$REDIS_PORT" save >/dev/null 2>&1 || true
+    if [ -s "$REDIS_DATA/dump.rdb" ]; then
+      cp "$REDIS_DATA/dump.rdb" "$stage/redis-dump.rdb" 2>/dev/null || true
+    fi
+  fi
+
+  # Small manifest to rebuild the same Termux/Android base.
+  {
+    date -Is
+    uname -a
+    echo; echo "## pkg list-installed"
+    pkg list-installed 2>/dev/null || true
+    echo; echo "## proot-distro"
+    proot-distro list 2>/dev/null || true
+    echo; echo "## android"
+    getprop ro.product.model 2>/dev/null || true
+    getprop ro.build.version.release 2>/dev/null || true
+  } > "$stage/system-info.txt" 2>/dev/null || true
+
   for app in $(list_apps); do
     cp "$APPS_DIR/$app/meta.env" "$stage/$app.meta.env" 2>/dev/null || true
     [ "$(get_meta "$app" TYPE)" = "static" ] && continue
@@ -1156,9 +1194,21 @@ backup_restic() {
   done
 
   local alvos=("$stage" "$APPS_DIR")
+  local d
+  for d in "$ETC_DIR" "$PANEL_DIR" "$VPS_HOME/bin" "$VPS_HOME/docs" \
+           "$HOME/.termux" "$HOME/.ssh" "$HOME/.cloudflared"; do
+    [ -d "$d" ] && alvos+=("$d")
+  done
+  local extra
+  for extra in $BACKUP_EXTRA_PATHS; do
+    [ -e "$extra" ] && alvos+=("$extra")
+  done
   for app in $(list_apps); do
     [ "$(get_meta "$app" TYPE)" = "static" ] && continue
-    [ -d "$(rootfs_of "$app")/srv" ] && alvos+=("$(rootfs_of "$app")/srv")
+    local rootfs; rootfs=$(rootfs_of "$app")
+    [ -d "$rootfs/srv" ] && alvos+=("$rootfs/srv")
+    [ -d "$rootfs/etc/supervisor" ] && alvos+=("$rootfs/etc/supervisor")
+    [ -d "$rootfs/etc/vps" ] && alvos+=("$rootfs/etc/vps")
   done
 
   # Android denies xattr on /data (user.serial): restic warns and exits with
@@ -1220,6 +1270,37 @@ backup_tgz() {
     .ssh/id_ed25519 .ssh/id_ed25519.pub .ssh/authorized_keys \
     vps/edge/credentials.json 2>/dev/null || true
   chmod 600 "$dir/secrets.tgz" 2>/dev/null || true
+
+  # Full Postgres cluster (roles, grants, every database) and Redis RDB.
+  if pg_running && command -v pg_dumpall >/dev/null 2>&1; then
+    pg_dumpall -h 127.0.0.1 -p "$PG_PORT" -U postgres 2>/dev/null \
+      | gzip > "$dir/postgres-all.sql.gz" || rm -f "$dir/postgres-all.sql.gz"
+  fi
+  if redis_running; then
+    redis-cli -h 127.0.0.1 -p "$REDIS_PORT" save >/dev/null 2>&1 || true
+    [ -s "$REDIS_DATA/dump.rdb" ] && cp "$REDIS_DATA/dump.rdb" "$dir/redis-dump.rdb" 2>/dev/null || true
+  fi
+
+  # Local configuration and panel/TUI assets that live outside the apps.
+  tar -czf "$dir/etc.tgz" -C "$VPS_HOME" etc 2>/dev/null || true
+  tar -czf "$dir/panel.tgz" -C "$VPS_HOME" panel 2>/dev/null || true
+  tar -czf "$dir/bin.tgz" -C "$VPS_HOME" bin 2>/dev/null || true
+  tar -czf "$dir/docs.tgz" -C "$VPS_HOME" docs 2>/dev/null || true
+  tar -czf "$dir/termux.tgz" -C "$HOME" .termux .ssh .cloudflared 2>/dev/null || true
+  [ -n "$BACKUP_EXTRA_PATHS" ] && \
+    tar -czf "$dir/extra.tgz" -P $BACKUP_EXTRA_PATHS 2>/dev/null || true
+
+  {
+    date -Is
+    uname -a
+    echo; echo "## pkg list-installed"
+    pkg list-installed 2>/dev/null || true
+    echo; echo "## proot-distro"
+    proot-distro list 2>/dev/null || true
+    echo; echo "## android"
+    getprop ro.product.model 2>/dev/null || true
+    getprop ro.build.version.release 2>/dev/null || true
+  } > "$dir/system-info.txt" 2>/dev/null || true
 
   for app in $(list_apps); do
     cp "$APPS_DIR/$app/meta.env" "$dir/$app.meta.env" 2>/dev/null || true

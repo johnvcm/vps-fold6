@@ -104,6 +104,15 @@ If you touch important data, run `vpsctl backup` **before** and check with
 `vpsctl backup status` (mode, repository, snapshot count) — an empty backup
 passes silently.
 
+A snapshot already contains: the full Postgres cluster (`postgres-all.sql.gz`,
+including roles and every database), each project's `/srv` (code, `app.env`,
+`secrets.env`), each container's `/etc/supervisor` and `/etc/vps`, the edge
+configuration and credentials, `~/vps/etc`, `~/vps/bin`, `~/vps/panel`,
+`~/vps/docs`, `~/.termux`, `~/.ssh`, `~/.cloudflared`, the Redis RDB and a
+`system-info.txt`. If a project keeps data **outside** those paths, add it to
+`BACKUP_EXTRA_PATHS` in `~/vps/etc/global.env` (space-separated absolute paths)
+and run a backup to confirm it appears in `restic ls latest`.
+
 In restic mode, **never** apply age-based retention on the destination: restic's
 `forget --prune` is what prunes. An `rclone delete --min-age` on the repository
 destroys the entire backup.
