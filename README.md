@@ -570,9 +570,24 @@ What goes into each snapshot:
 | item | what it is |
 |---|---|
 | `*.sql.gz` | `pg_dump` of each project with Postgres |
+| `postgres-all.sql.gz` | full `pg_dumpall`: roles, grants and **every** database |
+| `redis-dump.rdb` | Redis RDB saved before the snapshot |
 | `/srv` of each container | code, `dist`, `app.env`, `secrets.env` (without `node_modules`/`.venv`/`.git`) |
+| `/etc/supervisor` + `/etc/vps` | Supervisor config and the container's `banco.env` |
 | `global.env`, `Caddyfile`, `cloudflared.yml`, `tunnel-id` | edge configuration |
+| `etc/`, `bin/`, `panel/`, `docs/` | kit config/scripts, panel/TUI assets and docs |
+| `.termux/`, `.ssh/`, `.cloudflared/` | boot scripts, SSH keys/config and tunnel credentials |
 | `secrets/` | tunnel `cert.pem`, tailscaled state, SSH keys, `credentials.json` |
+| `system-info.txt` | Android/Termux versions and installed packages |
+| `BACKUP_EXTRA_PATHS` | any extra absolute paths configured in `global.env` |
+
+`BACKUP_EXTRA_PATHS` exists for data that lives outside the kit's default
+tree — for example local voice models (`~/voz`) or deploy staging dirs
+(`~/deploy-*`). It is space-separated and ignores missing paths:
+
+```bash
+BACKUP_EXTRA_PATHS="/data/data/com.termux/files/home/voz /data/data/com.termux/files/home/deploy-duofin"
+```
 
 **The repository password** lives in `~/vps/etc/restic.pass`. Without it the snapshots
 are **unrecoverable** — and if it only exists on the phone, the phone dying takes
