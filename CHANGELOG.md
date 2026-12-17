@@ -6,6 +6,17 @@ the phone.
 
 ## [Unreleased]
 
+### Security
+
+- **Keep the local panel off public domains:** `/__vps/panel*`,
+  `/__vps/tela*` and `/__vps/stats.json` now return 404 when the request `Host`
+  is a configured public app domain (or `PANEL_DOMAIN`). Cloudflare Tunnel
+  connects from `127.0.0.1`, so the `remote_ip` guard alone let public requests
+  reach the unauthenticated panel files; localhost/tailnet access is unchanged.
+- **Static apps listen on loopback only:** the per-project Caddy generated for
+  `--type static` now binds `127.0.0.1:<port>` instead of `:<port>`; Tailscale
+  Funnel still reaches it locally, but the port is no longer exposed on LAN.
+
 ### Added
 
 - **`vpsctl panel tui`** (`bin/vps-panel-tui.py`): terminal dashboard fed by
