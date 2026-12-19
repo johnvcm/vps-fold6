@@ -46,10 +46,10 @@ tick() {
 
   # Daily backup: runs on the first tick after the configured hour. Runs in the
   # background so it does not block the watchdog (tar + pg_dump take a few seconds).
-  if backup_devido; then
-    echo "$(date +%Y-%m-%d)" > "$BACKUP_MARCA"
+  if backup_due; then
+    echo "$(date +%Y-%m-%d)" > "$BACKUP_MARK"
     log "daily backup started"
-    nohup bash -c "source '$SELF_DIR/vps-lib.sh'; ensure_dirs; load_global; backup_rodar" \
+    nohup bash -c "source '$SELF_DIR/vps-lib.sh'; ensure_dirs; load_global; backup_run" \
       >> "$LOG_DIR/backup.log" 2>&1 &
   fi
 
