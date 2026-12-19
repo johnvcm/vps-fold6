@@ -6,6 +6,14 @@ the phone.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Scheduled daily backup actually runs:** `vps-runner.sh` called the
+  pre-translation names `backup_devido`, `BACKUP_MARCA` and `backup_rodar`,
+  which no longer exist after the English refactor. The watchdog therefore
+  never triggered the scheduled backup (only manual `vpsctl backup` worked).
+  It now calls `backup_due`, writes `BACKUP_MARK` and runs `backup_run`.
+
 ### Security
 
 - **Keep the local panel off public domains:** `/__vps/panel*`,

@@ -21,6 +21,14 @@ jobs:
             echo "bash -n $f"
             bash -n "$f"
           done
+      - name: Scheduler calls real functions
+        run: |
+          # Regression: after the English refactor the watchdog called
+          # pre-translation names and the daily backup silently never ran.
+          ! grep -nE 'backup_devido|BACKUP_MARCA|backup_rodar' bin/vps-runner.sh
+          grep -q '^backup_due()' bin/vps-lib.sh
+          grep -q '^backup_run()' bin/vps-lib.sh
+          grep -q 'BACKUP_MARK=' bin/vps-lib.sh
       - name: OLED dashboard collector (Python)
         run: |
           python3 -m py_compile bin/vps-panel.py bin/vps-tela.py
